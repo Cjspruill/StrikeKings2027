@@ -1,27 +1,44 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace StrikeKings.Core
 {
     public sealed class CardZoneManager
     {
-        private readonly Dictionary<int, CardInstance> cards =
-            new();
+        public const int EnergyZoneCapacity = 6;
 
-        private readonly Dictionary<int, CardZone> locations =
-            new();
+        private readonly Dictionary<int, CardInstance>
+            cards = new();
+
+        private readonly Dictionary<int, CardZone>
+            locations = new();
+
+        private bool isPublishing;
 
         public int RegisteredCardCount => cards.Count;
 
         public event Action<CardInstance, CardZone, CardZone>
             OnCardZoneChanged;
 
+        public event Action<IReadOnlyList<CardZoneChange>>
+            OnTransactionCommitted;
+
         public void RegisterCard(
             CardInstance card,
             CardZone initialZone)
         {
+            if (isPublishing)
+            {
+                throw new InvalidOperationException(
+                    "Cannot register during notification.");
+            }
+
             if (card == null)
-                throw new ArgumentNullException(nameof(card));
+            {
+                throw new ArgumentNullException(
+                    nameof(card));
+            }
 
             if (!IsValidZone(initialZone))
             {
@@ -32,17 +49,40 @@ namespace StrikeKings.Core
             if (cards.ContainsKey(card.InstanceId))
             {
                 throw new InvalidOperationException(
-                    $"Card instance {card.InstanceId} " +
-                    "is already registered.");
+                    "Card instance is already registered.");
+            }
+
+            if (initialZone == CardZone.Energy)
+            {
+                if (card.CardType != CardType.Energy)
+                {
+                    throw new InvalidOperationException(
+                        "Only Energy cards may enter Energy.");
+                }
+
+                if (GetZoneCount(
+                    card.OwnerId,
+                    CardZone.Energy) >= EnergyZoneCapacity)
+                {
+                    throw new InvalidOperationException(
+                        "Energy capacity exceeded.");
+                }
             }
 
             cards.Add(card.InstanceId, card);
-            locations.Add(card.InstanceId, initialZone);
 
-            OnCardZoneChanged?.Invoke(
-                card,
-                CardZone.None,
+            locations.Add(
+                card.InstanceId,
                 initialZone);
+
+            PublishChanges(
+                Array.AsReadOnly(new[]
+                {
+                    new CardZoneChange(
+                        card,
+                        CardZone.None,
+                        initialZone)
+                }));
         }
 
         public bool IsRegistered(int instanceId)
@@ -52,27 +92,37 @@ namespace StrikeKings.Core
 
         public CardInstance GetCard(int instanceId)
         {
-            if (cards.TryGetValue(instanceId, out var card))
-                return card;
+            if (!cards.TryGetValue(
+                instanceId,
+                out CardInstance card))
+            {
+                throw new KeyNotFoundException(
+                    $"Unknown card: {instanceId}");
+            }
 
-            throw new KeyNotFoundException(
-                $"Card instance {instanceId} is not registered.");
+            return card;
         }
 
         public CardZone GetZone(int instanceId)
         {
-            if (locations.TryGetValue(instanceId, out var zone))
-                return zone;
+            if (!locations.TryGetValue(
+                instanceId,
+                out CardZone zone))
+            {
+                throw new KeyNotFoundException(
+                    $"Unknown card: {instanceId}");
+            }
 
-            throw new KeyNotFoundException(
-                $"Card instance {instanceId} is not registered.");
+            return zone;
         }
 
         public bool TryGetZone(
             int instanceId,
             out CardZone zone)
         {
-            return locations.TryGetValue(instanceId, out zone);
+            return locations.TryGetValue(
+                instanceId,
+                out zone);
         }
 
         public bool TryTransferCard(
@@ -80,42 +130,164 @@ namespace StrikeKings.Core
             CardZone expectedSource,
             CardZone destination)
         {
-            if (!IsValidZone(expectedSource) ||
-                !IsValidZone(destination))
+            return TryTransferCards(new[]
+            {
+                new CardTransferRequest(
+                    instanceId,
+                    expectedSource,
+                    destination)
+            });
+        }
+
+        public bool TryTransferCards(
+            IReadOnlyList<CardTransferRequest> requests)
+        {
+            return TryTransferCards(requests, null);
+        }
+
+        internal bool TryTransferCards(
+            IReadOnlyList<CardTransferRequest> requests,
+            Action beforeNotification)
+        {
+            if (isPublishing)
+                return false;
+
+            if (!TryValidateTransaction(
+                requests,
+                out List<CardZoneChange> changes))
             {
                 return false;
             }
 
-            if (expectedSource == destination)
-                return false;
-
-            if (!locations.TryGetValue(
-                instanceId,
-                out CardZone currentZone))
+            // Commit all validated card locations.
+            foreach (CardZoneChange change in changes)
             {
-                return false;
+                locations[change.Card.InstanceId] =
+                    change.CurrentZone;
             }
 
-            if (currentZone != expectedSource)
-                return false;
+            // Complete associated internal accounting
+            // before observers receive notifications.
+            beforeNotification?.Invoke();
 
-            CardInstance card = cards[instanceId];
-
-            locations[instanceId] = destination;
-
-            OnCardZoneChanged?.Invoke(
-                card,
-                currentZone,
-                destination);
+            PublishChanges(changes.AsReadOnly());
 
             return true;
+        }
+
+        public bool CanTransferCards(
+            IReadOnlyList<CardTransferRequest> requests)
+        {
+            return !isPublishing &&
+                TryValidateTransaction(requests, out _);
+        }
+
+        private bool TryValidateTransaction(
+            IReadOnlyList<CardTransferRequest> requests,
+            out List<CardZoneChange> changes)
+        {
+            changes = new List<CardZoneChange>();
+
+            if (requests == null || requests.Count == 0)
+                return false;
+
+            var seenCards = new HashSet<int>();
+
+            var energyDeltas =
+                new Dictionary<int, int>();
+
+            foreach (CardTransferRequest request in requests)
+            {
+                if (!seenCards.Add(request.InstanceId))
+                    return false;
+
+                if (!IsValidZone(request.ExpectedSource) ||
+                    !IsValidZone(request.Destination))
+                {
+                    return false;
+                }
+
+                if (request.ExpectedSource ==
+                    request.Destination)
+                {
+                    return false;
+                }
+
+                if (!cards.TryGetValue(
+                    request.InstanceId,
+                    out CardInstance card))
+                {
+                    return false;
+                }
+
+                CardZone currentZone =
+                    locations[request.InstanceId];
+
+                if (currentZone != request.ExpectedSource)
+                    return false;
+
+                if (request.Destination == CardZone.Energy &&
+                    card.CardType != CardType.Energy)
+                {
+                    return false;
+                }
+
+                if (currentZone == CardZone.Energy)
+                {
+                    AddEnergyDelta(
+                        energyDeltas,
+                        card.OwnerId,
+                        -1);
+                }
+
+                if (request.Destination == CardZone.Energy)
+                {
+                    AddEnergyDelta(
+                        energyDeltas,
+                        card.OwnerId,
+                        1);
+                }
+
+                changes.Add(new CardZoneChange(
+                    card,
+                    currentZone,
+                    request.Destination));
+            }
+
+            foreach (var entry in energyDeltas)
+            {
+                int finalEnergy =
+                    GetZoneCount(
+                        entry.Key,
+                        CardZone.Energy) + entry.Value;
+
+                if (finalEnergy < 0 ||
+                    finalEnergy > EnergyZoneCapacity)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static void AddEnergyDelta(
+            Dictionary<int, int> deltas,
+            int ownerId,
+            int amount)
+        {
+            deltas.TryGetValue(
+                ownerId,
+                out int current);
+
+            deltas[ownerId] = current + amount;
         }
 
         public IReadOnlyList<CardInstance> GetCardsInZone(
             int ownerId,
             CardZone zone)
         {
-            ValidateQuery(ownerId, zone);
+            ValidateZoneQuery(ownerId, zone);
 
             var result = new List<CardInstance>();
 
@@ -123,13 +295,11 @@ namespace StrikeKings.Core
             {
                 CardInstance card = entry.Value;
 
-                if (card.OwnerId != ownerId)
-                    continue;
-
-                if (locations[entry.Key] != zone)
-                    continue;
-
-                result.Add(card);
+                if (card.OwnerId == ownerId &&
+                    locations[entry.Key] == zone)
+                {
+                    result.Add(card);
+                }
             }
 
             result.Sort((a, b) =>
@@ -142,7 +312,7 @@ namespace StrikeKings.Core
             int ownerId,
             CardZone zone)
         {
-            ValidateQuery(ownerId, zone);
+            ValidateZoneQuery(ownerId, zone);
 
             int count = 0;
 
@@ -158,7 +328,77 @@ namespace StrikeKings.Core
             return count;
         }
 
-        private static void ValidateQuery(
+        private void PublishChanges(
+            IReadOnlyList<CardZoneChange> changes)
+        {
+            isPublishing = true;
+
+            try
+            {
+                foreach (CardZoneChange change in changes)
+                {
+                    var handlers = OnCardZoneChanged;
+
+                    if (handlers == null)
+                        continue;
+
+                    foreach (Delegate subscriber in
+                        handlers.GetInvocationList())
+                    {
+                        try
+                        {
+                            var callback =
+                                (Action<CardInstance,
+                                CardZone, CardZone>)subscriber;
+
+                            callback(
+                                change.Card,
+                                change.PreviousZone,
+                                change.CurrentZone);
+                        }
+                        catch (Exception exception)
+                        {
+                            Debug.LogException(exception);
+                        }
+                    }
+                }
+
+                var transactionHandlers =
+                    OnTransactionCommitted;
+
+                if (transactionHandlers != null)
+                {
+                    foreach (Delegate subscriber in
+                        transactionHandlers.GetInvocationList())
+                    {
+                        try
+                        {
+                            var callback =
+                                (Action<IReadOnlyList<
+                                    CardZoneChange>>)subscriber;
+
+                            callback(changes);
+                        }
+                        catch (Exception exception)
+                        {
+                            Debug.LogException(exception);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                isPublishing = false;
+            }
+        }
+
+        private static bool IsValidZone(CardZone zone)
+        {
+            return zone != CardZone.None &&
+                Enum.IsDefined(typeof(CardZone), zone);
+        }
+
+        private static void ValidateZoneQuery(
             int ownerId,
             CardZone zone)
         {
@@ -173,12 +413,6 @@ namespace StrikeKings.Core
                 throw new ArgumentOutOfRangeException(
                     nameof(zone));
             }
-        }
-
-        private static bool IsValidZone(CardZone zone)
-        {
-            return zone != CardZone.None &&
-                   Enum.IsDefined(typeof(CardZone), zone);
         }
     }
 }
