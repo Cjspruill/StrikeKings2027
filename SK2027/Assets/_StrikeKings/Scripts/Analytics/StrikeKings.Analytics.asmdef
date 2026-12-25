@@ -1,0 +1,17 @@
+{
+    "name": "StrikeKings.Analytics",
+    "rootNamespace": "StrikeKings.Analytics",
+    "references": [
+        "GUID:29c47290bfd42e34498c4d45a1d3f1c1",
+        "GUID:10a01becab289854fb929a4ac460a4bc"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

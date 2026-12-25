@@ -1,0 +1,19 @@
+{
+    "name": "StrikeKings.Presentation",
+    "rootNamespace": "StrikeKings.Presentation",
+    "references": [
+        "GUID:29c47290bfd42e34498c4d45a1d3f1c1",
+        "GUID:10a01becab289854fb929a4ac460a4bc",
+        "GUID:9bf888376f8037f46af6003819826bec",
+        "GUID:a30d8cf7434f39546b742e423ace65a0"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
