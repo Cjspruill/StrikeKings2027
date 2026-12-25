@@ -14,7 +14,7 @@ public class ResourceTransactionResolverTests
     private EnergySystem energy;
     private DurabilitySystem durability;
     private ResourceTransactionResolver resolver;
-
+    private FighterAbilityResolver abilityResolver;
     private int nextId;
 
     [SetUp]
@@ -39,8 +39,11 @@ public class ResourceTransactionResolverTests
 
         durability = new DurabilitySystem(fighter);
 
+        abilityResolver = new FighterAbilityResolver(
+      new FighterAbilityController(fighter));
+
         resolver = new ResourceTransactionResolver(
-            fighter,
+            abilityResolver,
             energy,
             durability);
 
@@ -86,7 +89,7 @@ public class ResourceTransactionResolverTests
     }
 
     [Test]
-    public void Constructor_RejectsNullFighter()
+    public void Constructor_RejectsNullAbilityResolver()
     {
         Assert.Throws<ArgumentNullException>(() =>
             new ResourceTransactionResolver(
@@ -103,7 +106,7 @@ public class ResourceTransactionResolverTests
 
         Assert.Throws<ArgumentException>(() =>
             new ResourceTransactionResolver(
-                fighter,
+                abilityResolver,
                 opponentEnergy,
                 durability));
     }

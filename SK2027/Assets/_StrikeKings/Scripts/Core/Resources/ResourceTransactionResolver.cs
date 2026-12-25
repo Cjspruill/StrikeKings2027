@@ -5,25 +5,25 @@ namespace StrikeKings.Core
 {
     public sealed class ResourceTransactionResolver
     {
-        private readonly FighterInstance fighter;
+        private readonly FighterAbilityResolver abilityResolver;
         private readonly EnergySystem energy;
         private readonly DurabilitySystem durability;
 
         private bool isResolving;
 
-        public int OwnerId => fighter.OwnerId;
+        public int OwnerId => abilityResolver.OwnerId;
 
         public event Action<ResourceTransactionResult>
             OnResourceTransactionCommitted;
 
         public ResourceTransactionResolver(
-            FighterInstance fighter,
-            EnergySystem energy,
-            DurabilitySystem durability)
+      FighterAbilityResolver abilityResolver,
+      EnergySystem energy,
+      DurabilitySystem durability)
         {
-            this.fighter = fighter ??
+            this.abilityResolver = abilityResolver ??
                 throw new ArgumentNullException(
-                    nameof(fighter));
+                    nameof(abilityResolver));
 
             this.energy = energy ??
                 throw new ArgumentNullException(
@@ -33,8 +33,8 @@ namespace StrikeKings.Core
                 throw new ArgumentNullException(
                     nameof(durability));
 
-            if (fighter.OwnerId != energy.OwnerId ||
-                fighter.OwnerId != durability.OwnerId)
+            if (abilityResolver.OwnerId != energy.OwnerId ||
+                abilityResolver.OwnerId != durability.OwnerId)
             {
                 throw new ArgumentException(
                     "Resource ownership must match fighter.");
@@ -56,11 +56,9 @@ namespace StrikeKings.Core
                 ResourceTransactionType.EnergyExpenditure,
                 () => SpendEnergyInternal(amount));
         }
-
-        internal ResourceTransactionResult
-            TryResolveAttackCost(
-                int effectiveCost,
-                AttackContactType contactType)
+        internal ResourceTransactionResult TryResolveAttackCost(
+            int effectiveCost,
+            AttackContactType contactType)
         {
             return Execute(
                 ResourceTransactionType.AttackCost,
@@ -74,18 +72,16 @@ namespace StrikeKings.Core
 
                     bool isMiss =
                         contactType == AttackContactType.Miss ||
-                        contactType ==
-                            AttackContactType.ForcedMiss;
+                        contactType == AttackContactType.ForcedMiss;
 
                     bool preservesEnergy =
-                        fighter.AbilityType ==
-                        FighterAbilityType.PreserveEnergyOnMiss;
+                        abilityResolver
+                            .PreservesEnergyOnOrdinaryAttackMiss();
 
                     if (preservesEnergy && isMiss)
                         return true;
 
-                    return SpendEnergyInternal(
-                        effectiveCost);
+                    return SpendEnergyInternal(effectiveCost);
                 });
         }
 
