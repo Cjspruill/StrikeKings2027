@@ -3,8 +3,10 @@ using System.Collections.Generic;
 
 namespace StrikeKings.Core
 {
-    public sealed class PlayerState
+    public sealed class PlayerState : IDisposable
     {
+        private bool isDisposed;
+
         public int PlayerId { get; }
 
         public FighterInstance Fighter { get; }
@@ -21,6 +23,11 @@ namespace StrikeKings.Core
 
         public CardZoneManager ZoneManager { get; }
 
+        public PlayerCardManager Cards { get; }
+
+        public bool IsDisposed =>
+            isDisposed;
+
         public bool IsActive =>
             Durability.IsActive;
 
@@ -28,18 +35,46 @@ namespace StrikeKings.Core
             Durability.IsDefeated;
 
         public int HandCount =>
-            GetZoneCount(CardZone.Hand);
+            Cards.HandCount;
 
         public int DeckCount =>
-            GetZoneCount(CardZone.DrawPile);
+            Cards.DeckCount;
 
         public int DiscardCount =>
-            GetZoneCount(CardZone.DiscardPile);
+            Cards.DiscardCount;
+
+        public int HandLimit =>
+            Cards.HandLimit;
+
+        public int RequiredCleanupDiscardCount =>
+            Cards.RequiredCleanupDiscardCount;
+
+        public bool RequiresHandCleanup =>
+            Cards.RequiresHandCleanup;
+
+        public PlayerCardOperationResolver CardOperations
+        {
+            get;
+        }
 
         public PlayerState(
             int playerId,
             FighterData fighterDefinition,
             CardZoneManager zoneManager)
+            : this(
+                playerId,
+                fighterDefinition,
+                zoneManager,
+                new Random())
+        {
+        }
+
+
+        public PlayerState(
+            int playerId,
+            FighterData fighterDefinition,
+            CardZoneManager zoneManager,
+            Random random)
         {
             if (playerId < 0)
             {
@@ -56,6 +91,12 @@ namespace StrikeKings.Core
             ZoneManager = zoneManager ??
                 throw new ArgumentNullException(
                     nameof(zoneManager));
+
+            if (random == null)
+            {
+                throw new ArgumentNullException(
+                    nameof(random));
+            }
 
             PlayerId = playerId;
 
@@ -78,10 +119,21 @@ namespace StrikeKings.Core
                 Fighter);
 
             ResourceResolver =
-     new ResourceTransactionResolver(
-         AbilityResolver,
-         Energy,
-         Durability);
+                new ResourceTransactionResolver(
+                    AbilityResolver,
+                    Energy,
+                    Durability);
+
+            Cards = new PlayerCardManager(
+                PlayerId,
+                ZoneManager,
+                AbilityResolver,
+                ResourceResolver,
+                random);
+
+            CardOperations =
+    new PlayerCardOperationResolver(this);
+
         }
 
         public int GetZoneCount(CardZone zone)
@@ -97,6 +149,16 @@ namespace StrikeKings.Core
             return ZoneManager.GetCardsInZone(
                 PlayerId,
                 zone);
+        }
+
+        public void Dispose()
+        {
+            if (isDisposed)
+                return;
+
+            isDisposed = true;
+
+            Cards.Dispose();
         }
     }
 }

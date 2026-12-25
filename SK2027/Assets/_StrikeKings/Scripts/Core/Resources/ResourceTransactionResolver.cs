@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using System.Collections.Generic;
 
 namespace StrikeKings.Core
 {
@@ -8,6 +9,18 @@ namespace StrikeKings.Core
         private readonly FighterAbilityResolver abilityResolver;
         private readonly EnergySystem energy;
         private readonly DurabilitySystem durability;
+        internal CardZoneManager ZoneManager =>
+    energy.ZoneManager;
+
+        internal int AvailableEnergy =>
+            energy.AvailableEnergy;
+
+        internal int CurrentDurability =>
+            durability.CurrentDurability;
+
+        internal bool IsActive =>
+            durability.IsActive;
+
 
         private bool isResolving;
 
@@ -176,6 +189,106 @@ namespace StrikeKings.Core
                     }
 
                     return true;
+                });
+        }
+
+        internal ResourceTransactionResult TryResolveDeckRefresh(
+    Action shuffleBeforeNotification)
+        {
+            if (shuffleBeforeNotification == null)
+            {
+                throw new ArgumentNullException(
+                    nameof(shuffleBeforeNotification));
+            }
+
+            return Execute(
+                ResourceTransactionType.DeckExhaustion,
+                () =>
+                {
+                    CardZoneManager zones = energy.ZoneManager;
+
+                    int deckCount = zones.GetZoneCount(
+                        OwnerId,
+                        CardZone.DrawPile);
+
+                    var discardedCards = zones.GetCardsInZone(
+                        OwnerId,
+                        CardZone.DiscardPile);
+
+                    var evaluation = DeckRefreshEvaluator.Evaluate(
+                        1,
+                        deckCount,
+                        discardedCards.Count,
+                        energy.AvailableEnergy,
+                        durability.CurrentDurability);
+
+                    if (!evaluation.CanRefresh)
+                        return false;
+
+                    var requests =
+                        new List<CardTransferRequest>(
+                            discardedCards.Count + 1);
+
+                    foreach (CardInstance card in discardedCards)
+                    {
+                        requests.Add(
+                            new CardTransferRequest(
+                                card.InstanceId,
+                                CardZone.DiscardPile,
+                                CardZone.DrawPile));
+                    }
+
+                    if (evaluation.CostType ==
+                        DeckRefreshCostType.Energy)
+                    {
+                        var energyCards =
+                            energy.GetEnergyCards();
+
+                        if (energyCards.Count == 0)
+                            return false;
+
+                        requests.Add(
+                            new CardTransferRequest(
+                                energyCards[0].InstanceId,
+                                CardZone.Energy,
+                                CardZone.DrawPile));
+
+                        return zones.TryTransferCards(
+                            requests,
+                            shuffleBeforeNotification);
+                    }
+
+                    if (evaluation.CostType !=
+                        DeckRefreshCostType.Durability)
+                    {
+                        return false;
+                    }
+
+                    if (!zones.CanTransferCards(requests))
+                        return false;
+
+                    if (evaluation.WouldCauseDefeat)
+                    {
+                        durability.ApplyDamage(
+                            evaluation.CostAmount);
+
+                        if (durability.IsDefeatPending)
+                        {
+                            durability.TryFinalizeDefeat();
+                        }
+
+                        return true;
+                    }
+
+                    return zones.TryTransferCards(
+                        requests,
+                        () =>
+                        {
+                            durability.ApplyDamage(
+                                evaluation.CostAmount);
+
+                            shuffleBeforeNotification();
+                        });
                 });
         }
 

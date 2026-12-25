@@ -414,5 +414,107 @@ namespace StrikeKings.Core
                     nameof(zone));
             }
         }
+        public bool CanRegisterCards(
+    IReadOnlyList<CardRegistrationRequest> requests)
+        {
+            return !isPublishing &&
+                TryValidateRegistration(requests, out _);
+        }
+
+        public bool TryRegisterCards(
+            IReadOnlyList<CardRegistrationRequest> requests)
+        {
+            if (isPublishing)
+                return false;
+
+            if (!TryValidateRegistration(
+                requests,
+                out List<CardZoneChange> changes))
+            {
+                return false;
+            }
+
+            var committedChanges = changes.AsReadOnly();
+
+            // Commit every validated card before notifying observers.
+            foreach (CardZoneChange change in changes)
+            {
+                CardInstance card = change.Card;
+
+                cards.Add(
+                    card.InstanceId,
+                    card);
+
+                locations.Add(
+                    card.InstanceId,
+                    change.CurrentZone);
+            }
+
+            PublishChanges(committedChanges);
+
+            return true;
+        }
+
+        private bool TryValidateRegistration(
+            IReadOnlyList<CardRegistrationRequest> requests,
+            out List<CardZoneChange> changes)
+        {
+            changes = new List<CardZoneChange>();
+
+            if (requests == null || requests.Count == 0)
+                return false;
+
+            var seenIds = new HashSet<int>();
+
+            var energyDeltas =
+                new Dictionary<int, int>();
+
+            foreach (CardRegistrationRequest request in requests)
+            {
+                CardInstance card = request.Card;
+
+                if (card == null)
+                    return false;
+
+                if (!IsValidZone(request.InitialZone))
+                    return false;
+
+                if (cards.ContainsKey(card.InstanceId))
+                    return false;
+
+                if (!seenIds.Add(card.InstanceId))
+                    return false;
+
+                if (request.InitialZone == CardZone.Energy)
+                {
+                    if (card.CardType != CardType.Energy)
+                        return false;
+
+                    AddEnergyDelta(
+                        energyDeltas,
+                        card.OwnerId,
+                        1);
+                }
+
+                changes.Add(
+                    new CardZoneChange(
+                        card,
+                        CardZone.None,
+                        request.InitialZone));
+            }
+
+            foreach (var entry in energyDeltas)
+            {
+                long finalEnergy =
+                    (long)GetZoneCount(
+                        entry.Key,
+                        CardZone.Energy) + entry.Value;
+
+                if (finalEnergy > EnergyZoneCapacity)
+                    return false;
+            }
+
+            return true;
+        }
     }
 }
