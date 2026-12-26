@@ -22,6 +22,10 @@ public class EndPhaseTests
 
     private int nextInstanceId;
 
+    private readonly System.Collections.Generic.List<CardData>
+    nowOrNeverTestDefinitions =
+        new System.Collections.Generic.List<CardData>();
+
     [SetUp]
     public void SetUp()
     {
@@ -84,6 +88,9 @@ public class EndPhaseTests
         UnityEngine.Object.DestroyImmediate(fighterOne);
         UnityEngine.Object.DestroyImmediate(fighterTwo);
         UnityEngine.Object.DestroyImmediate(attackDefinition);
+
+        NowOrNeverTestAttempt.DestroyDefinitions(
+    nowOrNeverTestDefinitions);
     }
 
     private CardInstance RegisterCard(
@@ -144,6 +151,11 @@ public class EndPhaseTests
 
         if (failedNowOrNever)
         {
+            NowOrNeverTestAttempt.CreateSyntheticFinalized(
+    phaseManager,
+    ref nextInstanceId,
+    nowOrNeverTestDefinitions);
+
             Assert.IsTrue(
                 phaseManager
                     .TryCompleteAttackPhaseAfterFailedNowOrNever(

@@ -249,9 +249,9 @@ public class VictoryLifecycleIntegrationTests
     }
 
     private NowOrNeverVictoryEvidence CreateNowOrNeverAttempt(
-        PlayerState player,
-        int firstDie,
-        int secondDie)
+       PlayerState player,
+       int firstDie,
+       int secondDie)
     {
         CardInstance card = RegisterCard(
             player,
@@ -268,23 +268,10 @@ public class VictoryLifecycleIntegrationTests
             energyDefinition,
             CardZone.Energy);
 
-        ResourceTransactionResult cost =
-            player.ResourceResolver.TrySpendNowOrNeverCost();
-
-        Assert.IsTrue(cost.Success);
-
-        Assert.IsTrue(
-            zones.TryTransferCard(
-                card.InstanceId,
-                CardZone.Hand,
-                CardZone.DiscardPile));
-
-        return new NowOrNeverVictoryEvidence(
-            match,
-            player.PlayerId,
-            match.TurnNumber,
+        return NowOrNeverTestAttempt.CreateFinalized(
+            phases,
+            player,
             card,
-            cost,
             firstDie,
             secondDie);
     }

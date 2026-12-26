@@ -45,17 +45,53 @@ public class DeckRefreshEvaluatorTests
         Assert.IsFalse(result.CanRefresh);
     }
 
-    [Test]
-    public void Evaluate_EmptyDiscard_IsRejected()
+    [TestCase(1)]
+    [TestCase(2)]
+    public void Evaluate_EmptyDiscard_WithEnergy_IsEligible(
+       int energyCount)
     {
         var result = DeckRefreshEvaluator.Evaluate(
-            2, 0, 0, 2, 100);
+            2, 0, 0, energyCount, 100);
 
         Assert.AreEqual(
-            DeckRefreshStatus.DiscardEmpty,
+            DeckRefreshStatus.Eligible,
             result.Status);
 
-        Assert.IsFalse(result.CanRefresh);
+        Assert.IsTrue(result.CanRefresh);
+
+        Assert.AreEqual(
+            DeckRefreshCostType.Energy,
+            result.CostType);
+
+        Assert.AreEqual(1, result.CostAmount);
+        Assert.IsFalse(result.WouldCauseDefeat);
+    }
+
+    [TestCase(100, false)]
+    [TestCase(5, true)]
+    [TestCase(1, true)]
+    public void Evaluate_EmptyDiscard_WithoutEnergy_SelectsDurability(
+        int durability,
+        bool wouldCauseDefeat)
+    {
+        var result = DeckRefreshEvaluator.Evaluate(
+            2, 0, 0, 0, durability);
+
+        Assert.IsTrue(result.CanRefresh);
+
+        Assert.AreEqual(
+            DeckRefreshStatus.Eligible,
+            result.Status);
+
+        Assert.AreEqual(
+            DeckRefreshCostType.Durability,
+            result.CostType);
+
+        Assert.AreEqual(5, result.CostAmount);
+
+        Assert.AreEqual(
+            wouldCauseDefeat,
+            result.WouldCauseDefeat);
     }
 
     [Test]
@@ -163,7 +199,7 @@ public class DeckRefreshEvaluatorTests
     [TestCase(0, 0, 10, 2, 100)]
     [TestCase(2, 0, 10, 2, 0)]
     [TestCase(2, 3, 10, 2, 100)]
-    [TestCase(2, 0, 0, 2, 100)]
+    [TestCase(2, 1, 0, 0, 100)]
     public void Evaluate_IneligibleState_HasNoCost(
         int demand,
         int deck,

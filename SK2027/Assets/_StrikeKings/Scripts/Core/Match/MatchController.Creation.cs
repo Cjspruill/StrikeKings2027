@@ -28,7 +28,7 @@ namespace StrikeKings.Core
         }
 
         public static MatchController Create(
-            MatchSettings settings)
+      MatchSettings settings)
         {
             if (settings == null)
             {
@@ -38,18 +38,8 @@ namespace StrikeKings.Core
 
             var zones = new CardZoneManager();
 
-            var seedSource =
-                new System.Random(settings.Seed);
-
-            // Reserve the first random selection for the
-            // existing seeded opening-player policy.
-            seedSource.Next(0, 2);
-
-            var playerOneRandom =
-                new System.Random(seedSource.Next());
-
-            var playerTwoRandom =
-                new System.Random(seedSource.Next());
+            var randomness =
+                new RandomService(settings.Seed);
 
             PlayerState playerOne = null;
             PlayerState playerTwo = null;
@@ -60,19 +50,20 @@ namespace StrikeKings.Core
                     DefaultPlayerOneId,
                     settings.PlayerOneFighter,
                     zones,
-                    playerOneRandom);
+                    randomness.GetDeckRandom(0));
 
                 playerTwo = new PlayerState(
                     DefaultPlayerTwoId,
                     settings.PlayerTwoFighter,
                     zones,
-                    playerTwoRandom);
+                    randomness.GetDeckRandom(1));
 
                 return new MatchController(
                     settings,
                     playerOne,
                     playerTwo,
-                    true);
+                    true,
+                    randomness);
             }
             catch
             {

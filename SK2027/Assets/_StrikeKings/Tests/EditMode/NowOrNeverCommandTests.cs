@@ -163,12 +163,12 @@ public class NowOrNeverCommandTests
     }
 
     private NowOrNeverVictoryEvidence CreateEvidence(
-        PlayerState player,
-        int firstDie = 3,
-        int secondDie = 3,
-        int energyCount = 2,
-        bool discardCard = true,
-        CardData definition = null)
+     PlayerState player,
+     int firstDie = 3,
+     int secondDie = 3,
+     int energyCount = 2,
+     bool discardCard = true,
+     CardData definition = null)
     {
         CardInstance card = RegisterCard(
             player,
@@ -176,7 +176,25 @@ public class NowOrNeverCommandTests
             definition ?? nowOrNeverDefinition);
 
         for (int i = 0; i < energyCount; i++)
+        {
             RegisterCard(player, CardZone.Energy);
+        }
+
+        if (NowOrNeverTestAttempt.CanCreateFinalized(
+            controller.Match,
+            player,
+            card,
+            firstDie,
+            secondDie,
+            discardCard))
+        {
+            return NowOrNeverTestAttempt.CreateFinalized(
+                controller,
+                player,
+                card,
+                firstDie,
+                secondDie);
+        }
 
         var cost =
             player.ResourceResolver.TrySpendNowOrNeverCost();
@@ -199,7 +217,6 @@ public class NowOrNeverCommandTests
             firstDie,
             secondDie);
     }
-
     private void AssertSuccessfulAttempt(
         NowOrNeverCommandResult result,
         PlayerState winner)
@@ -907,6 +924,63 @@ public class NowOrNeverCommandTests
         Assert.AreEqual(
             MatchCommandOutcome.InvalidContext,
             controller.ResolveNowOrNeverOutcome(null).Outcome);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UnmarkedEvidence_CannotCompleteCommand(
+    bool matchingDice)
+    {
+        EnterAttack(playerOne);
+
+        CardInstance card =
+            RegisterCard(
+                playerOne,
+                CardZone.DiscardPile,
+                nowOrNeverDefinition);
+
+        RegisterCard(playerOne, CardZone.Energy);
+        RegisterCard(playerOne, CardZone.Energy);
+
+        var cost =
+            playerOne.ResourceResolver
+                .TrySpendNowOrNeverCost();
+
+        Assert.IsTrue(cost.Success);
+
+        var evidence =
+            new NowOrNeverVictoryEvidence(
+                controller.Match,
+                playerOne.PlayerId,
+                controller.TurnNumber,
+                card,
+                cost,
+                3,
+                matchingDice ? 3 : 4);
+
+        var result =
+            controller.ResolveNowOrNeverOutcome(
+                evidence);
+
+        Assert.AreEqual(
+            MatchCommandOutcome.VictoryResolutionRejected,
+            result.Outcome);
+
+        Assert.AreEqual(
+            VictoryResolutionOutcome.InvalidEvidence,
+            result.VictoryResult.Outcome);
+
+        Assert.IsFalse(
+            controller.HasPendingNowOrNeverResolution);
+
+        Assert.IsFalse(controller.IsResolving);
+        Assert.IsTrue(controller.IsActive);
+
+        Assert.IsNull(controller.Winner);
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            controller.CurrentPhase);
     }
 
     #endregion

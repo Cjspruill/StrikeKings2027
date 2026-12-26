@@ -309,12 +309,64 @@ public class PhaseLifecycleIntegrationTests
 
         if (failedNowOrNever)
         {
-            // Simulate the completion notification that
-            // the future Now or Never resolver will issue.
+            CardInstance nowOrNever =
+                player.GetCardsInZone(CardZone.Hand)
+                    .FirstOrDefault(card =>
+                        card.CardType == CardType.NowOrNever);
+
+            if (nowOrNever != null)
+            {
+                // Replace the card that will leave the hand,
+                // preserving the test's original hand-count setup.
+
+                CardInstance replacement =
+                    player.GetCardsInZone(CardZone.DrawPile)
+                        .First();
+
+                Assert.IsTrue(
+                    harness.Zones.TryTransferCard(
+                        replacement.InstanceId,
+                        CardZone.DrawPile,
+                        CardZone.Hand));
+            }
+            else
+            {
+                nowOrNever =
+                    player.GetCardsInZone(CardZone.DrawPile)
+                        .First(card =>
+                            card.CardType == CardType.NowOrNever);
+
+                Assert.IsTrue(
+                    harness.Zones.TryTransferCard(
+                        nowOrNever.InstanceId,
+                        CardZone.DrawPile,
+                        CardZone.Hand));
+            }
+
+            while (player.Energy.AvailableEnergy < 2)
+            {
+                CardInstance energy =
+                    player.GetCardsInZone(CardZone.DrawPile)
+                        .First(card =>
+                            card.CardType == CardType.Energy);
+
+                Assert.IsTrue(
+                    harness.Zones.TryTransferCard(
+                        energy.InstanceId,
+                        CardZone.DrawPile,
+                        CardZone.Energy));
+            }
+
+            NowOrNeverTestAttempt.CreateFinalized(
+                phases,
+                player,
+                nowOrNever,
+                1,
+                2);
+
             Assert.IsTrue(
-                phases
-                    .TryCompleteAttackPhaseAfterFailedNowOrNever(
-                        playerId));
+                phases.TryCompleteAttackPhaseAfterFailedNowOrNever(
+                    playerId));
         }
         else
         {
@@ -748,7 +800,7 @@ public class PhaseLifecycleIntegrationTests
             harness.PlayerOne.HandCount);
 
         Assert.AreEqual(
-            118,
+            115,
             harness.PlayerOne.DeckCount);
 
         var second = RunTurn(

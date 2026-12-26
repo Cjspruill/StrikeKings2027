@@ -711,7 +711,7 @@ public class MatchTerminationCommandTests
     [TestCase(true)]
     [TestCase(false)]
     public void PendingNowOrNeverOutcome_CanAbort(
-        bool matchingDice)
+     bool matchingDice)
     {
         Activate(playerOne);
 
@@ -725,30 +725,18 @@ public class MatchTerminationCommandTests
         RegisterCard(playerOne, CardZone.Energy);
         RegisterCard(playerOne, CardZone.Energy);
 
-        var cost =
-            playerOne.ResourceResolver.TrySpendNowOrNeverCost();
-
-        Assert.IsTrue(cost.Success);
-
-        Assert.IsTrue(
-            zones.TryTransferCard(
-                card.InstanceId,
-                CardZone.Hand,
-                CardZone.DiscardPile));
+        var evidence =
+            NowOrNeverTestAttempt.CreateFinalized(
+                controller,
+                playerOne,
+                card,
+                3,
+                matchingDice ? 3 : 4);
 
         RegisterCard(
             playerTwo,
             CardZone.Resolving,
             attackDefinition);
-
-        var evidence = new NowOrNeverVictoryEvidence(
-            controller.Match,
-            playerOne.PlayerId,
-            controller.TurnNumber,
-            card,
-            cost,
-            3,
-            matchingDice ? 3 : 4);
 
         Assert.AreEqual(
             MatchCommandOutcome.VictoryResolutionRejected,

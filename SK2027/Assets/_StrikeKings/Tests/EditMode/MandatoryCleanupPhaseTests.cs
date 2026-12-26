@@ -23,6 +23,10 @@ public class MandatoryCleanupPhaseTests
 
     private int nextInstanceId;
 
+    private readonly System.Collections.Generic.List<CardData>
+    nowOrNeverTestDefinitions =
+        new System.Collections.Generic.List<CardData>();
+
     [SetUp]
     public void SetUp()
     {
@@ -85,6 +89,9 @@ public class MandatoryCleanupPhaseTests
         UnityEngine.Object.DestroyImmediate(fighterOne);
         UnityEngine.Object.DestroyImmediate(fighterTwo);
         UnityEngine.Object.DestroyImmediate(energyDefinition);
+
+        NowOrNeverTestAttempt.DestroyDefinitions(
+    nowOrNeverTestDefinitions);
     }
 
     private CardInstance RegisterCard(
@@ -132,6 +139,11 @@ public class MandatoryCleanupPhaseTests
 
         if (failedNowOrNever)
         {
+            NowOrNeverTestAttempt.CreateSyntheticFinalized(
+    phaseManager,
+    ref nextInstanceId,
+    nowOrNeverTestDefinitions);
+
             Assert.IsTrue(
                 phaseManager
                     .TryCompleteAttackPhaseAfterFailedNowOrNever(

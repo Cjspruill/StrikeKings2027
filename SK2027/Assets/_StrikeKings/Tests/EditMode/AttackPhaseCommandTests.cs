@@ -5,7 +5,7 @@ using UnityEditor;
 using UnityEngine;
 using StrikeKings.Core;
 
-public class AttackPhaseCommandTests
+public partial class AttackPhaseCommandTests
 {
     private CardZoneManager zones;
 
@@ -87,6 +87,25 @@ public class AttackPhaseCommandTests
     [TearDown]
     public void TearDown()
     {
+        if (controller != null && controller.IsResolving)
+        {
+            var session = controller.Attacks.ActiveSession;
+
+            if (session != null &&
+                session.State == AttackChainResolutionState.Ready)
+            {
+                var interrupted =
+                    controller.Attacks.TryInterruptSequence(
+                        session,
+                        session.Chain.ResolvedAttemptCount);
+
+                Assert.That(
+                    interrupted.Success,
+                    Is.True,
+                    "Failed to clean up the committed attack sequence.");
+            }
+        }
+
         controller?.Dispose();
 
         playerOne?.Dispose();
@@ -173,11 +192,11 @@ public class AttackPhaseCommandTests
     }
 
     private NowOrNeverVictoryEvidence CreateAttempt(
-        PlayerState player,
-        int firstDie = 1,
-        int secondDie = 2,
-        int energyCount = 2,
-        bool discardCard = true)
+    PlayerState player,
+    int firstDie = 1,
+    int secondDie = 2,
+    int energyCount = 2,
+    bool discardCard = true)
     {
         CardInstance card = RegisterCard(
             player,
@@ -187,6 +206,22 @@ public class AttackPhaseCommandTests
         for (int i = 0; i < energyCount; i++)
         {
             RegisterCard(player, CardZone.Energy);
+        }
+
+        if (NowOrNeverTestAttempt.CanCreateFinalized(
+            controller.Match,
+            player,
+            card,
+            firstDie,
+            secondDie,
+            discardCard))
+        {
+            return NowOrNeverTestAttempt.CreateFinalized(
+                controller,
+                player,
+                card,
+                firstDie,
+                secondDie);
         }
 
         var cost =

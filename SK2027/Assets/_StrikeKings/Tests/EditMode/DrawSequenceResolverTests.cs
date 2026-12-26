@@ -487,23 +487,36 @@ public class DrawSequenceResolverTests
 
     #region Impossible Draw Tests
 
-    [Test]
-    public void Draw_NoCardsAvailable_ChargesNothing()
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(int.MaxValue)]
+    public void Draw_NoCardsAvailable_ChargesDurabilityOnce(
+      int requestedCount)
     {
-        var result = resolver.DrawCards(2);
+        var result = resolver.DrawCards(requestedCount);
 
         Assert.AreEqual(
             DrawSequenceOutcome.CardsUnavailable,
             result.Outcome);
 
         Assert.AreEqual(0, result.DrawnCount);
-        Assert.AreEqual(0, result.DurabilityLost);
+        Assert.AreEqual(requestedCount, result.RemainingCount);
+
+        Assert.AreEqual(5, result.DurabilityLost);
+        Assert.AreEqual(1, result.RefreshCount);
+        Assert.AreEqual(1, result.RefreshResults.Count);
+
+        Assert.AreEqual(
+            50,
+            player.Durability.CurrentDurability);
     }
 
-    [Test]
-    public void Draw_EmptyDiscard_DoesNotSpendEnergy()
+    [TestCase(1)]
+    [TestCase(2)]
+    public void Draw_EmptyDiscard_DrawsSpentEnergyCard(
+      int energyCount)
     {
-        AddCards(2, CardZone.Energy);
+        AddCards(energyCount, CardZone.Energy);
 
         var result = resolver.DrawCards(2);
 
@@ -511,8 +524,18 @@ public class DrawSequenceResolverTests
             DrawSequenceOutcome.CardsUnavailable,
             result.Outcome);
 
-        Assert.AreEqual(0, result.EnergySpent);
-        Assert.AreEqual(2, player.Energy.AvailableEnergy);
+        Assert.AreEqual(1, result.DrawnCount);
+        Assert.AreEqual(1, result.RemainingCount);
+        Assert.AreEqual(1, result.RefreshCount);
+        Assert.AreEqual(1, result.EnergySpent);
+        Assert.AreEqual(0, result.DurabilityLost);
+
+        Assert.AreEqual(
+            energyCount - 1,
+            player.Energy.AvailableEnergy);
+
+        Assert.AreEqual(1, hand.Count);
+        Assert.AreEqual(0, deck.Count);
     }
 
     [Test]

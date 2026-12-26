@@ -192,10 +192,10 @@ public class MatchVictoryIntegrationTests
     }
 
     private NowOrNeverVictoryEvidence PrepareNowOrNever(
-        MatchController controller,
-        int firstDie,
-        int secondDie,
-        bool requireUnresolvedAttackCard = false)
+       MatchController controller,
+       int firstDie,
+       int secondDie,
+       bool requireUnresolvedAttackCard = false)
     {
         for (int turn = 0; turn < 60; turn++)
         {
@@ -217,30 +217,10 @@ public class MatchVictoryIntegrationTests
                 player.Energy.AvailableEnergy >= 2 &&
                 hasRequiredAttackCard)
             {
-                ResourceTransactionResult cost =
-                    player.ResourceResolver
-                        .TrySpendNowOrNeverCost();
-
-                Assert.IsTrue(cost.Success);
-
-                Assert.IsTrue(
-                    controller.ZoneManager.TryTransferCard(
-                        nowOrNever.InstanceId,
-                        CardZone.Hand,
-                        CardZone.Resolving));
-
-                Assert.IsTrue(
-                    controller.ZoneManager.TryTransferCard(
-                        nowOrNever.InstanceId,
-                        CardZone.Resolving,
-                        CardZone.DiscardPile));
-
-                return new NowOrNeverVictoryEvidence(
-                    controller.Match,
-                    player.PlayerId,
-                    controller.TurnNumber,
+                return NowOrNeverTestAttempt.CreateFinalized(
+                    controller,
+                    player,
                     nowOrNever,
-                    cost,
                     firstDie,
                     secondDie);
             }

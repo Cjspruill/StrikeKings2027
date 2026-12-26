@@ -5,13 +5,18 @@ namespace StrikeKings.Core
         private NowOrNeverVictoryEvidence
             pendingNowOrNeverEvidence;
 
+        private NowOrNeverFinalization
+            pendingAbortedNowOrNeverFinalization;
+
         public bool HasPendingNowOrNeverResolution =>
             !IsDisposed &&
             Match.IsActive &&
-            pendingNowOrNeverEvidence != null;
+            (pendingNowOrNeverEvidence != null ||
+             pendingAbortedNowOrNeverFinalization != null);
 
-        internal NowOrNeverCommandResult ResolveNowOrNeverOutcome(
-            NowOrNeverVictoryEvidence evidence)
+        internal NowOrNeverCommandResult
+            ResolveNowOrNeverOutcome(
+                NowOrNeverVictoryEvidence evidence)
         {
             MatchCommandOutcome? blockReason =
                 GetPhaseCommandBlockReason();
@@ -29,7 +34,8 @@ namespace StrikeKings.Core
 
             try
             {
-                return DispatchNowOrNeverOutcome(evidence);
+                return DispatchNowOrNeverOutcome(
+                    evidence);
             }
             finally
             {
@@ -38,39 +44,68 @@ namespace StrikeKings.Core
         }
 
         internal NowOrNeverCommandResult
-            RetryPendingNowOrNeverResolution(int playerId)
+            RetryPendingNowOrNeverResolution(
+                int playerId)
         {
             MatchCommandOutcome? blockReason =
                 GetCommandBlockReason();
 
-            if (blockReason.HasValue)
+            NowOrNeverCommandResult Reject(
+                MatchCommandOutcome outcome)
             {
                 return new NowOrNeverCommandResult(
                     playerId,
-                    blockReason.Value,
+                    outcome,
                     Match.CurrentPhase,
                     Match.CurrentPhase);
             }
 
-            if (!HasPendingNowOrNeverResolution ||
-                pendingNowOrNeverEvidence.PlayerId != playerId ||
-                pendingNowOrNeverEvidence.TurnNumber !=
-                    Match.TurnNumber ||
-                Match.CurrentPhase != MatchPhase.Attack)
+            if (blockReason.HasValue)
             {
-                return new NowOrNeverCommandResult(
-                    playerId,
-                    MatchCommandOutcome.InvalidContext,
-                    Match.CurrentPhase,
-                    Match.CurrentPhase);
+                return Reject(blockReason.Value);
+            }
+
+            if (!HasPendingNowOrNeverResolution ||
+                Match.CurrentPhase != MatchPhase.Attack ||
+                Match.ActivePlayerId != playerId)
+            {
+                return Reject(
+                    MatchCommandOutcome.InvalidContext);
+            }
+
+            if (pendingNowOrNeverEvidence != null)
+            {
+                if (pendingNowOrNeverEvidence.PlayerId !=
+                        playerId ||
+                    pendingNowOrNeverEvidence.TurnNumber !=
+                        Match.TurnNumber)
+                {
+                    return Reject(
+                        MatchCommandOutcome.InvalidContext);
+                }
+            }
+            else if (
+                pendingAbortedNowOrNeverFinalization
+                    .PlayerId != playerId ||
+                pendingAbortedNowOrNeverFinalization
+                    .TurnNumber != Match.TurnNumber)
+            {
+                return Reject(
+                    MatchCommandOutcome.InvalidContext);
             }
 
             isExecutingCommand = true;
 
             try
             {
-                return DispatchNowOrNeverOutcome(
-                    pendingNowOrNeverEvidence);
+                if (pendingNowOrNeverEvidence != null)
+                {
+                    return DispatchNowOrNeverOutcome(
+                        pendingNowOrNeverEvidence);
+                }
+
+                return DispatchAbortedNowOrNeverOutcome(
+                    pendingAbortedNowOrNeverFinalization);
             }
             finally
             {
@@ -78,11 +113,22 @@ namespace StrikeKings.Core
             }
         }
 
-        private NowOrNeverCommandResult DispatchNowOrNeverOutcome(
-            NowOrNeverVictoryEvidence evidence)
+        private NowOrNeverCommandResult
+            DispatchNowOrNeverOutcome(
+                NowOrNeverVictoryEvidence evidence)
         {
             MatchPhase phaseBefore =
                 Match.CurrentPhase;
+
+            NowOrNeverFinalization finalization =
+                Match.CurrentNowOrNeverFinalization;
+
+            bool authoritative =
+                finalization != null &&
+                evidence != null &&
+                ReferenceEquals(
+                    finalization.VictoryEvidence,
+                    evidence);
 
             VictoryResolutionResult victoryResult =
                 VictoryResolver.ResolveNowOrNeverVictory(
@@ -97,7 +143,10 @@ namespace StrikeKings.Core
                     phaseBefore,
                     Match.CurrentPhase,
                     evidence,
-                    victoryResult);
+                    victoryResult,
+                    finalization: authoritative
+                        ? finalization
+                        : null);
             }
 
             if (victoryResult.Success)
@@ -124,22 +173,74 @@ namespace StrikeKings.Core
                         MatchCommandOutcome.Completed);
                 }
 
-                // The attempt is committed, but the phase
-                // transition could not be finalized.
                 pendingNowOrNeverEvidence = evidence;
 
                 return Finish(
                     MatchCommandOutcome.PhaseRejected);
             }
 
-            if (victoryResult.Outcome ==
-                VictoryResolutionOutcome.ResolutionCleanupRequired)
+            if (authoritative ||
+                victoryResult.Outcome ==
+                    VictoryResolutionOutcome
+                        .ResolutionCleanupRequired)
             {
                 pendingNowOrNeverEvidence = evidence;
             }
 
             return Finish(
-                MatchCommandOutcome.VictoryResolutionRejected);
+                MatchCommandOutcome
+                    .VictoryResolutionRejected);
+        }
+
+        private NowOrNeverCommandResult
+            DispatchAbortedNowOrNeverOutcome(
+                NowOrNeverFinalization finalization)
+        {
+            MatchPhase phaseBefore =
+                Match.CurrentPhase;
+
+            NowOrNeverCommandResult Finish(
+                MatchCommandOutcome outcome)
+            {
+                return new NowOrNeverCommandResult(
+                    finalization?.PlayerId,
+                    outcome,
+                    phaseBefore,
+                    Match.CurrentPhase,
+                    finalization: finalization);
+            }
+
+            if (finalization == null ||
+                !finalization.WasAborted ||
+                finalization.HasVictoryEvidence ||
+                !ReferenceEquals(
+                    Match.CurrentNowOrNeverFinalization,
+                    finalization) ||
+                Match.IsResolving ||
+                Match.CurrentPhase != MatchPhase.Attack)
+            {
+                return Finish(
+                    MatchCommandOutcome.InvalidContext);
+            }
+
+            bool completed =
+                PhaseManager
+                    .TryCompleteAttackPhaseAfterFailedNowOrNever(
+                        finalization.PlayerId);
+
+            if (!completed)
+            {
+                pendingAbortedNowOrNeverFinalization =
+                    finalization;
+
+                return Finish(
+                    MatchCommandOutcome.PhaseRejected);
+            }
+
+            pendingAbortedNowOrNeverFinalization = null;
+
+            return Finish(
+                MatchCommandOutcome.Completed);
         }
     }
 }

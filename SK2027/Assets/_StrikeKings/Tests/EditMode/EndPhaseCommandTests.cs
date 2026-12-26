@@ -530,25 +530,13 @@ public class EndPhaseCommandTests
         RegisterCard(playerOne, CardZone.Energy);
         RegisterCard(playerOne, CardZone.Energy);
 
-        var cost =
-            playerOne.ResourceResolver.TrySpendNowOrNeverCost();
-
-        Assert.IsTrue(cost.Success);
-
-        Assert.IsTrue(
-            zones.TryTransferCard(
-                card.InstanceId,
-                CardZone.Hand,
-                CardZone.DiscardPile));
-
-        var evidence = new NowOrNeverVictoryEvidence(
-            controller.Match,
-            playerOne.PlayerId,
-            controller.TurnNumber,
-            card,
-            cost,
-            1,
-            2);
+        var evidence =
+    NowOrNeverTestAttempt.CreateFinalized(
+        controller,
+        playerOne,
+        card,
+        1,
+        2);
 
         Assert.IsTrue(
             controller.CompleteAttackPhaseAfterFailedNowOrNever(

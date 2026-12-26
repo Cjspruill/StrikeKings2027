@@ -18,6 +18,12 @@ namespace StrikeKings.Core
         internal int CurrentDurability =>
             durability.CurrentDurability;
 
+        internal int OrdinaryAttackEnergyCostModifier =>
+    abilityResolver.GetOrdinaryAttackEnergyCostModifier();
+
+        internal bool PreservesEnergyOnOrdinaryAttackMiss =>
+            abilityResolver.PreservesEnergyOnOrdinaryAttackMiss();
+
         internal bool IsActive =>
             durability.IsActive;
 
@@ -98,6 +104,30 @@ namespace StrikeKings.Core
                 });
         }
 
+        internal ResourceTransactionResult TryCommitOrdinaryAttackCost(
+    int amount)
+        {
+            return Execute(
+                ResourceTransactionType.AttackCost,
+                () => SpendEnergyInternal(amount));
+        }
+
+        internal ResourceTransactionResult TryRecordAuthorizedAttackCostPreservation(
+            AttackContactType contactType)
+        {
+            return Execute(
+                ResourceTransactionType.AttackCost,
+                () =>
+                {
+                    bool isMiss =
+                        contactType == AttackContactType.Miss ||
+                        contactType == AttackContactType.ForcedMiss;
+
+                    return isMiss &&
+                        abilityResolver
+                            .PreservesEnergyOnOrdinaryAttackMiss();
+                });
+        }
         internal ResourceTransactionResult
             TrySpendNowOrNeverCost()
         {
@@ -264,10 +294,14 @@ namespace StrikeKings.Core
                         return false;
                     }
 
-                    if (!zones.CanTransferCards(requests))
+                    if (requests.Count > 0 &&
+     !zones.CanTransferCards(requests))
+                    {
                         return false;
+                    }
 
-                    if (evaluation.WouldCauseDefeat)
+                    if (evaluation.WouldCauseDefeat ||
+                        requests.Count == 0)
                     {
                         durability.ApplyDamage(
                             evaluation.CostAmount);

@@ -7,8 +7,15 @@ namespace StrikeKings.Core
             if (GetPhaseCommandBlockReason().HasValue)
                 return false;
 
-            return PhaseManager.CanCompleteAttackPhase(
-                playerId);
+            if (Match.HasCommittedAttackThisTurn)
+            {
+                return PhaseManager
+                    .CanCompleteAttackPhaseAfterOrdinarySequence(
+                        playerId,
+                        Attacks.LatestSequenceResult);
+            }
+
+            return PhaseManager.CanCompleteAttackPhase(playerId);
         }
 
         public PhaseCompletionCommandResult CompleteAttackPhase(
@@ -16,7 +23,20 @@ namespace StrikeKings.Core
         {
             return ExecutePhaseCompletion(
                 playerId,
-                PhaseManager.TryCompleteAttackPhase);
+                TryCompleteNormalAttackPhase);
+        }
+
+        private bool TryCompleteNormalAttackPhase(int playerId)
+        {
+            if (Match.HasCommittedAttackThisTurn)
+            {
+                return PhaseManager
+                    .TryCompleteAttackPhaseAfterOrdinarySequence(
+                        playerId,
+                        Attacks.LatestSequenceResult);
+            }
+
+            return PhaseManager.TryCompleteAttackPhase(playerId);
         }
 
         internal PhaseCompletionCommandResult
@@ -36,8 +56,12 @@ namespace StrikeKings.Core
                         return false;
                     }
 
-                    if (!PhaseManager.CanCompleteAttackPhase(id))
+                    if (!PhaseManager
+                        .CanCompleteAttackPhaseAfterFailedNowOrNever(
+                            id))
+                    {
                         return false;
+                    }
 
                     VictoryResolutionResult validation =
                         VictoryResolver.ResolveNowOrNeverVictory(
@@ -53,6 +77,33 @@ namespace StrikeKings.Core
                         .TryCompleteAttackPhaseAfterFailedNowOrNever(
                             id);
                 });
+        }
+
+        private PhaseCompletionCommandResult CompleteCleanedAttackPhase(
+            AttackChainResolutionSession session)
+        {
+            AttackSequenceResolutionResult sequence =
+                session.SequenceResult;
+
+            if (sequence == null || sequence.EndedByDefeat)
+                return null;
+
+            MatchPhase phaseBefore = Match.CurrentPhase;
+            int turnBefore = Match.TurnNumber;
+
+            bool completed =
+                ReferenceEquals(Attacks.ActiveSession, session) &&
+                TryCompleteNormalAttackPhase(sequence.AttackerId);
+
+            return new PhaseCompletionCommandResult(
+                sequence.AttackerId,
+                completed
+                    ? MatchCommandOutcome.Completed
+                    : MatchCommandOutcome.PhaseRejected,
+                phaseBefore,
+                Match.CurrentPhase,
+                turnBefore,
+                Match.TurnNumber);
         }
     }
 }

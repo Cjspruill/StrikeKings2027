@@ -487,7 +487,7 @@ public class DrawSequencePolicyTests
     }
 
     [Test]
-    public void EmptyDeckAndDiscard_DoesNotCharge()
+    public void EmptyDeckAndDiscard_RecyclesEnergyBeyondHandLimit()
     {
         Initialize(
             handCount: 5,
@@ -501,11 +501,15 @@ public class DrawSequencePolicyTests
             DrawSequenceOutcome.CardsUnavailable,
             result.Outcome);
 
-        Assert.AreEqual(0, result.DrawnCount);
-        Assert.AreEqual(0, result.EnergySpent);
+        Assert.AreEqual(1, result.DrawnCount);
+        Assert.AreEqual(1, result.EnergySpent);
         Assert.AreEqual(0, result.DurabilityLost);
+
         Assert.AreEqual(1, result.RefreshResults.Count);
-        Assert.AreEqual(0, result.RefreshCount);
+        Assert.AreEqual(1, result.RefreshCount);
+
+        Assert.AreEqual(6, hand.Count);
+        Assert.AreEqual(0, player.Energy.AvailableEnergy);
     }
 
     #endregion

@@ -24,7 +24,7 @@ namespace StrikeKings.Core
         public event Action<IReadOnlyList<CardZoneChange>>
             OnTransactionCommitted;
 
-        public void RegisterCard(
+        internal void RegisterCard(
             CardInstance card,
             CardZone initialZone)
         {
@@ -125,7 +125,7 @@ namespace StrikeKings.Core
                 out zone);
         }
 
-        public bool TryTransferCard(
+        internal bool TryTransferCard(
             int instanceId,
             CardZone expectedSource,
             CardZone destination)
@@ -139,7 +139,7 @@ namespace StrikeKings.Core
             });
         }
 
-        public bool TryTransferCards(
+        internal bool TryTransferCards(
             IReadOnlyList<CardTransferRequest> requests)
         {
             return TryTransferCards(requests, null);
@@ -421,7 +421,7 @@ namespace StrikeKings.Core
                 TryValidateRegistration(requests, out _);
         }
 
-        public bool TryRegisterCards(
+        internal bool TryRegisterCards(
             IReadOnlyList<CardRegistrationRequest> requests)
         {
             if (isPublishing)

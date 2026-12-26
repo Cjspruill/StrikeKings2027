@@ -5,79 +5,14 @@ namespace StrikeKings.Core
         internal VictoryResolutionResult ResolveNowOrNeverVictory(
             NowOrNeverVictoryEvidence evidence)
         {
-            if (!Match.IsActive)
+            VictoryResolutionOutcome? rejection =
+                GetNowOrNeverRejection(
+                    Match,
+                    evidence);
+
+            if (rejection.HasValue)
             {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidContext);
-            }
-
-            if (Match.IsResolving)
-            {
-                return Reject(
-                    VictoryResolutionOutcome.ResolutionInProgress);
-            }
-
-            if (Match.CurrentPhase != MatchPhase.Attack)
-            {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidContext);
-            }
-
-            if (evidence == null ||
-                !ReferenceEquals(evidence.Match, Match) ||
-                evidence.TurnNumber != Match.TurnNumber ||
-                !evidence.HasValidDice)
-            {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidEvidence);
-            }
-
-            PlayerState player = Match.ActivePlayer;
-
-            if (player == null ||
-                player.PlayerId != evidence.PlayerId)
-            {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidEvidence);
-            }
-
-            PlayerState opponent =
-                Match.GetOpponent(player.PlayerId);
-
-            if (player.IsDisposed ||
-                opponent.IsDisposed ||
-                !player.IsActive ||
-                !opponent.IsActive)
-            {
-                return Reject(
-                    VictoryResolutionOutcome.StateRejected);
-            }
-
-            if (player.CardOperations.LastResolvedTurnNumber !=
-                Match.TurnNumber)
-            {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidContext);
-            }
-
-            if (!IsValidNowOrNeverCard(player, evidence.Card))
-            {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidEvidence);
-            }
-
-            if (!IsValidNowOrNeverCost(
-                player,
-                evidence.CostResult))
-            {
-                return Reject(
-                    VictoryResolutionOutcome.InvalidEvidence);
-            }
-
-            if (HasUnresolvedCards())
-            {
-                return Reject(
-                    VictoryResolutionOutcome.ResolutionCleanupRequired);
+                return Reject(rejection.Value);
             }
 
             if (!evidence.HasMatchingDice)
@@ -85,6 +20,12 @@ namespace StrikeKings.Core
                 return Reject(
                     VictoryResolutionOutcome.NoVictory);
             }
+
+            PlayerState player =
+                Match.ActivePlayer;
+
+            PlayerState opponent =
+                Match.GetOpponent(player.PlayerId);
 
             if (!Match.TryCompleteMatch(
                 player.PlayerId,
@@ -101,29 +42,146 @@ namespace StrikeKings.Core
                 VictoryReason.NowOrNever);
         }
 
-        private bool IsValidNowOrNeverCard(
+        internal static bool CanResolveFailedNowOrNever(
+            MatchState match,
+            NowOrNeverVictoryEvidence evidence)
+        {
+            return evidence != null &&
+                evidence.HasValidDice &&
+                !evidence.HasMatchingDice &&
+                !GetNowOrNeverRejection(
+                    match,
+                    evidence).HasValue;
+        }
+
+        private static VictoryResolutionOutcome?
+            GetNowOrNeverRejection(
+                MatchState match,
+                NowOrNeverVictoryEvidence evidence)
+        {
+            if (match == null || !match.IsActive)
+            {
+                return VictoryResolutionOutcome
+                    .InvalidContext;
+            }
+
+            if (match.IsResolving)
+            {
+                return VictoryResolutionOutcome
+                    .ResolutionInProgress;
+            }
+
+            if (match.CurrentPhase != MatchPhase.Attack ||
+                match.HasCommittedOrdinaryAttackThisTurn)
+            {
+                return VictoryResolutionOutcome
+                    .InvalidContext;
+            }
+
+            if (evidence == null ||
+                !ReferenceEquals(evidence.Match, match) ||
+                evidence.TurnNumber != match.TurnNumber ||
+                !evidence.HasValidDice)
+            {
+                return VictoryResolutionOutcome
+                    .InvalidEvidence;
+            }
+
+            if (!match.HasCommittedNowOrNeverThisTurn ||
+                !ReferenceEquals(
+                    match.CurrentNowOrNeverFinalization
+                        ?.VictoryEvidence,
+                    evidence))
+            {
+                return VictoryResolutionOutcome
+                    .InvalidEvidence;
+            }
+
+            PlayerState player = match.ActivePlayer;
+
+            if (player == null ||
+                player.PlayerId != evidence.PlayerId)
+            {
+                return VictoryResolutionOutcome
+                    .InvalidEvidence;
+            }
+
+            PlayerState opponent =
+                match.GetOpponent(player.PlayerId);
+
+            if (player.IsDisposed ||
+                opponent.IsDisposed ||
+                !player.IsActive ||
+                !opponent.IsActive)
+            {
+                return VictoryResolutionOutcome
+                    .StateRejected;
+            }
+
+            if (player.CardOperations
+                    .LastResolvedTurnNumber !=
+                match.TurnNumber)
+            {
+                return VictoryResolutionOutcome
+                    .InvalidContext;
+            }
+
+            if (!IsValidNowOrNeverCard(
+                match,
+                player,
+                evidence.Card))
+            {
+                return VictoryResolutionOutcome
+                    .InvalidEvidence;
+            }
+
+            if (!IsValidNowOrNeverCost(
+                player,
+                evidence.CostResult))
+            {
+                return VictoryResolutionOutcome
+                    .InvalidEvidence;
+            }
+
+            if (HasUnresolvedCards(match.PlayerOne) ||
+                HasUnresolvedCards(match.PlayerTwo))
+            {
+                return VictoryResolutionOutcome
+                    .ResolutionCleanupRequired;
+            }
+
+            return null;
+        }
+
+        internal static bool IsValidNowOrNeverCard(
+            MatchState match,
             PlayerState player,
             CardInstance card)
         {
-            if (card == null ||
+            if (match == null ||
+                player == null ||
+                card == null ||
                 card.OwnerId != player.PlayerId ||
                 card.CardType != CardType.NowOrNever)
             {
                 return false;
             }
 
-            if (!Match.ZoneManager.IsRegistered(card.InstanceId))
+            if (!match.ZoneManager.IsRegistered(
+                card.InstanceId))
+            {
                 return false;
+            }
 
             if (!ReferenceEquals(
-                Match.ZoneManager.GetCard(card.InstanceId),
+                match.ZoneManager.GetCard(card.InstanceId),
                 card))
             {
                 return false;
             }
 
-            return Match.ZoneManager.GetZone(card.InstanceId) ==
-                CardZone.DiscardPile;
+            return match.ZoneManager.GetZone(
+                card.InstanceId) == CardZone.DiscardPile;
         }
 
         private static bool IsValidNowOrNeverCost(
@@ -131,7 +189,8 @@ namespace StrikeKings.Core
             ResourceTransactionResult cost)
         {
             if (!cost.Success ||
-                cost.Type != ResourceTransactionType.NowOrNeverCost ||
+                cost.Type !=
+                    ResourceTransactionType.NowOrNeverCost ||
                 cost.OwnerId != player.PlayerId ||
                 cost.IsDefeated ||
                 cost.DefeatPrevented)
@@ -149,7 +208,8 @@ namespace StrikeKings.Core
             }
 
             if (cost.DurabilityBefore <= 0 ||
-                cost.DurabilityBefore != cost.DurabilityAfter ||
+                cost.DurabilityBefore !=
+                    cost.DurabilityAfter ||
                 cost.DurabilityAfter !=
                     player.Durability.CurrentDurability)
             {

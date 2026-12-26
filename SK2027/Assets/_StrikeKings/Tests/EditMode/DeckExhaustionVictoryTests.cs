@@ -24,6 +24,10 @@ public class DeckExhaustionVictoryTests
 
     private int nextId;
 
+    private readonly System.Collections.Generic.List<CardData>
+    nowOrNeverTestDefinitions =
+        new System.Collections.Generic.List<CardData>();
+
     [SetUp]
     public void SetUp()
     {
@@ -85,6 +89,9 @@ public class DeckExhaustionVictoryTests
         UnityEngine.Object.DestroyImmediate(fighterTwo);
         UnityEngine.Object.DestroyImmediate(energyDefinition);
         UnityEngine.Object.DestroyImmediate(database);
+
+        NowOrNeverTestAttempt.DestroyDefinitions(
+    nowOrNeverTestDefinitions);
     }
 
     private FighterData CreateFighter()
@@ -479,6 +486,13 @@ public class DeckExhaustionVictoryTests
 
         Assert.IsTrue(
             phases.TryCompleteEnergyPhase(playerOne.PlayerId));
+
+        // NEW: Execute and finalize an authentic failed
+        // Now or Never attempt.
+        NowOrNeverTestAttempt.CreateSyntheticFinalized(
+            phases,
+            ref nextId,
+            nowOrNeverTestDefinitions);
 
         Assert.IsTrue(
             phases.TryCompleteAttackPhaseAfterFailedNowOrNever(

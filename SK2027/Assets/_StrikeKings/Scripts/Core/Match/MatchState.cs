@@ -50,6 +50,62 @@ namespace StrikeKings.Core
         public int? WinnerId =>
             Winner?.PlayerId;
 
+        public int LastAttackCommitmentTurnNumber
+        {
+            get;
+            private set;
+        }
+
+        public bool HasCommittedAttackThisTurn =>
+            IsActive &&
+            TurnNumber > 0 &&
+            LastAttackCommitmentTurnNumber == TurnNumber;
+
+        public AttackCommitmentKind LastAttackCommitmentKind
+        {
+            get;
+            private set;
+        }
+
+        public AttackCommitmentKind CurrentAttackCommitmentKind =>
+            HasCommittedAttackThisTurn
+                ? LastAttackCommitmentKind
+                : AttackCommitmentKind.None;
+
+        public bool HasCommittedOrdinaryAttackThisTurn =>
+            CurrentAttackCommitmentKind ==
+                AttackCommitmentKind.OrdinarySequence;
+
+        public bool HasCommittedNowOrNeverThisTurn =>
+            CurrentAttackCommitmentKind ==
+                AttackCommitmentKind.NowOrNever;
+
+        internal NowOrNeverFinalization
+    LatestNowOrNeverFinalization
+        {
+            get;
+            private set;
+        }
+
+        internal NowOrNeverFinalization
+            CurrentNowOrNeverFinalization
+        {
+            get
+            {
+                if (!HasCommittedNowOrNeverThisTurn ||
+                    LatestNowOrNeverFinalization == null ||
+                    LatestNowOrNeverFinalization.TurnNumber !=
+                        TurnNumber ||
+                    LatestNowOrNeverFinalization.RoundNumber !=
+                        RoundNumber)
+                {
+                    return null;
+                }
+
+                return LatestNowOrNeverFinalization;
+            }
+        }
+
         public MatchState(
             MatchSettings settings,
             PlayerState playerOne,
@@ -464,6 +520,65 @@ namespace StrikeKings.Core
             }
         }
 
+
+        internal bool CanRecordAttackCommitment(int playerId)
+        {
+            return IsActive &&
+                IsResolving &&
+                CurrentPhase == MatchPhase.Attack &&
+                ActivePlayerId == playerId &&
+                TurnNumber > 0 &&
+                LastAttackCommitmentTurnNumber < TurnNumber;
+        }
+
+        internal void RecordAttackCommitment(
+    int playerId,
+    AttackCommitmentKind kind =
+        AttackCommitmentKind.OrdinarySequence)
+        {
+            if (kind != AttackCommitmentKind.OrdinarySequence &&
+    kind != AttackCommitmentKind.NowOrNever)
+            {
+                throw new ArgumentOutOfRangeException(nameof(kind));
+            }
+
+            if (!CanRecordAttackCommitment(playerId))
+            {
+                throw new InvalidOperationException(
+                    "Attack commitment is not permitted.");
+            }
+
+            LastAttackCommitmentTurnNumber = TurnNumber;
+
+            LastAttackCommitmentKind = kind;
+        }
+
+        internal void RecordNowOrNeverFinalization(
+    NowOrNeverFinalization finalization)
+        {
+            if (finalization == null ||
+                !IsActive ||
+                IsResolving ||
+                CurrentPhase != MatchPhase.Attack ||
+                !HasCommittedNowOrNeverThisTurn ||
+                !ReferenceEquals(
+                    finalization.Commitment.Match,
+                    this) ||
+                !ReferenceEquals(
+                    finalization.Commitment.Finalization,
+                    finalization) ||
+                !finalization.Commitment.IsFinalized ||
+                finalization.PlayerId != ActivePlayerId ||
+                finalization.TurnNumber != TurnNumber ||
+                finalization.RoundNumber != RoundNumber ||
+                CurrentNowOrNeverFinalization != null)
+            {
+                throw new InvalidOperationException(
+                    "Invalid Now or Never finalization.");
+            }
+
+            LatestNowOrNeverFinalization = finalization;
+        }
         #endregion
     }
 }

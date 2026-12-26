@@ -222,10 +222,7 @@ namespace StrikeKings.Core
 
         private int ResolveOpeningPlayerId()
         {
-            var random =
-                new System.Random(Settings.Seed);
-
-            return random.Next(0, 2) == 0
+            return Randomness.OpeningPlayerIndex == 0
                 ? PlayerOne.PlayerId
                 : PlayerTwo.PlayerId;
         }

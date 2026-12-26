@@ -10,6 +10,30 @@ namespace StrikeKings.Core
 
         public VictoryResolver VictoryResolver { get; }
 
+        internal RandomService Randomness { get; }
+
+        internal DiceService Dice { get; }
+
+        internal AccuracyResolver Accuracy { get; }
+
+        internal AttackValidator AttackValidator { get; }
+
+        internal AttackSequenceCommitmentResolver AttackCommitment { get; }
+
+        internal AttackAttemptPreparationResolver AttackPreparation { get; }
+
+        internal AttackAttemptExecutionResolver AttackExecution { get; }
+
+        internal AttackAttemptFinalizationResolver AttackFinalization { get; }
+
+        internal AttackSequenceCleanupResolver AttackCleanup { get; }
+
+        internal AttackChainResolver AttackChains { get; }
+
+        internal AttackController Attacks { get; }
+
+        internal NowOrNeverValidator NowOrNeverValidation { get; }
+
         public MatchSettings Settings =>
             Match.Settings;
 
@@ -58,15 +82,55 @@ namespace StrikeKings.Core
         public bool IsResolving =>
             Match.IsResolving;
 
+        internal NowOrNeverCommitmentResolver NowOrNeverCommitments
+        {
+            get;
+        }
+
+        internal NowOrNeverExecutionResolver NowOrNeverExecutions
+        {
+            get;
+        }
+
+        internal NowOrNeverFinalizationResolver
+    NowOrNeverFinalizations
+        {
+            get;
+        }
+
         public MatchController(
+      MatchSettings settings,
+      PlayerState playerOne,
+      PlayerState playerTwo)
+      : this(
+          settings,
+          playerOne,
+          playerTwo,
+          false,
+          null)
+        {
+        }
+
+        private MatchController(
             MatchSettings settings,
             PlayerState playerOne,
-            PlayerState playerTwo)
+            PlayerState playerTwo,
+            bool ownsParticipants,
+            RandomService randomness)
         {
             Match = new MatchState(
                 settings,
                 playerOne,
                 playerTwo);
+
+            this.ownsParticipants = ownsParticipants;
+
+            Randomness = randomness ??
+                new RandomService(settings.Seed);
+
+            Dice = new DiceService(Randomness);
+
+            Accuracy = new AccuracyResolver(Dice);
 
             TurnManager =
                 new TurnManager(Match);
@@ -75,6 +139,48 @@ namespace StrikeKings.Core
                 new PhaseManager(
                     Match,
                     TurnManager);
+
+            AttackValidator = new AttackValidator(PhaseManager);
+
+            AttackCommitment = new AttackSequenceCommitmentResolver(
+                AttackValidator);
+
+            AttackPreparation = new AttackAttemptPreparationResolver(
+                AttackValidator);
+
+            AttackExecution = new AttackAttemptExecutionResolver(
+                Match,
+                Accuracy);
+
+            AttackFinalization = new AttackAttemptFinalizationResolver(
+                Match);
+
+            AttackCleanup = new AttackSequenceCleanupResolver(Match);
+
+            AttackChains = new AttackChainResolver(
+                AttackPreparation,
+                AttackExecution,
+                AttackFinalization,
+                AttackCleanup);
+
+            Attacks = new AttackController(
+                AttackCommitment,
+                AttackChains);
+
+            NowOrNeverValidation = new NowOrNeverValidator(PhaseManager);
+
+            NowOrNeverCommitments =
+    new NowOrNeverCommitmentResolver(
+        NowOrNeverValidation);
+
+            NowOrNeverExecutions =
+    new NowOrNeverExecutionResolver(
+        NowOrNeverCommitments,
+        Dice);
+
+            NowOrNeverFinalizations =
+    new NowOrNeverFinalizationResolver(
+        NowOrNeverCommitments);
 
             VictoryResolver =
                 new VictoryResolver(Match);

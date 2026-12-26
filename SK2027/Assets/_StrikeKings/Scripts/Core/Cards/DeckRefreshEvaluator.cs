@@ -5,7 +5,6 @@ namespace StrikeKings.Core
     public static class DeckRefreshEvaluator
     {
         public const int EnergyCost = 1;
-
         public const int DurabilityCost = 5;
 
         public static DeckRefreshEvaluation Evaluate(
@@ -53,12 +52,8 @@ namespace StrikeKings.Core
                     DeckRefreshStatus.DeckNotEmpty);
             }
 
-            if (discardCount == 0)
-            {
-                return new DeckRefreshEvaluation(
-                    DeckRefreshStatus.DiscardEmpty);
-            }
-
+            // Spending Energy provides an additional
+            // card that can enter the refreshed deck.
             if (currentEnergy >= EnergyCost)
             {
                 return new DeckRefreshEvaluation(

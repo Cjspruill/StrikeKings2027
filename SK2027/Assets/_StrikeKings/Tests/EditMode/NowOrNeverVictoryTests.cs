@@ -181,19 +181,37 @@ public class NowOrNeverVictoryTests
     }
 
     private NowOrNeverVictoryEvidence CreateAttempt(
-        PlayerState player,
-        int firstDie = 3,
-        int secondDie = 3,
-        int energyCount = 2,
-        bool discardCard = true)
+     PlayerState player,
+     int firstDie = 3,
+     int secondDie = 3,
+     int energyCount = 2,
+     bool discardCard = true)
     {
         CardInstance card = RegisterCard(
             player,
             nowOrNeverDefinition,
             CardZone.Hand);
 
+        AddEnergy(player, energyCount);
+
+        if (NowOrNeverTestAttempt.CanCreateFinalized(
+            match,
+            player,
+            card,
+            firstDie,
+            secondDie,
+            discardCard))
+        {
+            return NowOrNeverTestAttempt.CreateFinalized(
+                phases,
+                player,
+                card,
+                firstDie,
+                secondDie);
+        }
+
         ResourceTransactionResult cost =
-            PayCost(player, energyCount);
+            player.ResourceResolver.TrySpendNowOrNeverCost();
 
         if (discardCard)
         {
@@ -687,6 +705,47 @@ public class NowOrNeverVictoryTests
         Assert.AreEqual(
             VictoryReason.NowOrNever,
             match.VictoryReason);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void UnmarkedEvidence_CannotResolveOutcome(
+    bool matchingDice)
+    {
+        EnterAttack(playerOne);
+
+        CardInstance card = RegisterCard(
+            playerOne,
+            nowOrNeverDefinition,
+            CardZone.DiscardPile);
+
+        ResourceTransactionResult cost =
+            PayCost(playerOne);
+
+        Assert.IsTrue(cost.Success);
+
+        var evidence =
+            new NowOrNeverVictoryEvidence(
+                match,
+                playerOne.PlayerId,
+                match.TurnNumber,
+                card,
+                cost,
+                3,
+                matchingDice ? 3 : 4);
+
+        Assert.IsFalse(
+            match.HasCommittedAttackThisTurn);
+
+        AssertRejected(
+            evidence,
+            VictoryResolutionOutcome.InvalidEvidence);
+
+        Assert.IsTrue(match.IsActive);
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
     }
 
     #endregion

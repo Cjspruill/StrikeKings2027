@@ -279,7 +279,7 @@ public class BeginDrawCommandTests
     }
 
     [Test]
-    public void NoAvailableCards_DoesNotEndMatch()
+    public void NoAvailableCards_NonlethalPenalty_DoesNotEndMatch()
     {
         CreateController();
         Activate(playerOne);
@@ -290,7 +290,10 @@ public class BeginDrawCommandTests
         AssertNormalCompletion(result);
 
         Assert.AreEqual(0, playerOne.HandCount);
-        Assert.AreEqual(55, playerOne.Durability.CurrentDurability);
+
+        Assert.AreEqual(
+            50,
+            playerOne.Durability.CurrentDurability);
     }
 
     [Test]
@@ -803,6 +806,35 @@ public class BeginDrawCommandTests
             retry.Outcome);
 
         Assert.IsNull(controller.Winner);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NoAvailableCards_LethalPenalty_CompletesMatch(
+    bool playerOneStarts)
+    {
+        CreateController();
+
+        PlayerState loser =
+            playerOneStarts ? playerOne : playerTwo;
+
+        PlayerState winner =
+            playerOneStarts ? playerTwo : playerOne;
+
+        Activate(loser);
+
+        ReduceDurabilityToFive(loser);
+
+        var result =
+            controller.ResolveBeginDraw(loser.PlayerId);
+
+        AssertVictory(result, winner, loser);
+
+        Assert.AreEqual(
+            0,
+            loser.Durability.CurrentDurability);
+
+        Assert.AreEqual(0, loser.HandCount);
     }
 
     #endregion

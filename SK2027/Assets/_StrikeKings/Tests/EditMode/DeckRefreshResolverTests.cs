@@ -212,28 +212,56 @@ public class DeckRefreshResolverTests
         Assert.AreEqual(3, discard.Count);
     }
 
-    [TestCase(0)]
-    [TestCase(1)]
-    public void Refresh_EmptyDiscard_ChargesNothing(
-        int energyCount)
+    [Test]
+    public void Refresh_EmptyDiscard_WithoutEnergy_ChargesDurability()
     {
-        AddCards(energyCount, CardZone.Energy);
+        int zoneTransactions = 0;
+        int resourceTransactions = 0;
+
+        zones.OnTransactionCommitted += _ =>
+            zoneTransactions++;
+
+        resources.OnResourceTransactionCommitted += _ =>
+            resourceTransactions++;
 
         var result = resolver.TryRefresh(2);
 
-        Assert.AreEqual(
-            DeckRefreshStatus.DiscardEmpty,
-            result.Evaluation.Status);
+        Assert.IsTrue(result.WasRefreshed);
+        Assert.IsTrue(result.CostApplied);
+        Assert.IsFalse(result.IsDefeated);
 
-        Assert.IsFalse(result.CostApplied);
+        Assert.AreEqual(5, result.DurabilityLost);
+        Assert.AreEqual(0, result.RecycledCardCount);
+        Assert.AreEqual(50, durability.CurrentDurability);
+
+        Assert.AreEqual(0, deck.Count);
+        Assert.AreEqual(0, discard.Count);
+
+        Assert.AreEqual(0, zoneTransactions);
+        Assert.AreEqual(1, resourceTransactions);
+    }
+
+    [Test]
+    public void Refresh_EmptyDiscard_RecyclesSpentEnergy()
+    {
+        var spentCard = RegisterCard(CardZone.Energy);
+
+        var result = resolver.TryRefresh(2);
+
+        Assert.IsTrue(result.WasRefreshed);
+        Assert.IsTrue(result.CostApplied);
+
+        Assert.AreEqual(1, result.EnergySpent);
+        Assert.AreEqual(1, result.RecycledCardCount);
+
+        Assert.AreEqual(0, energy.AvailableEnergy);
+        Assert.AreEqual(1, deck.Count);
+        Assert.AreEqual(0, discard.Count);
+        Assert.AreEqual(55, durability.CurrentDurability);
 
         Assert.AreEqual(
-            energyCount,
-            energy.AvailableEnergy);
-
-        Assert.AreEqual(
-            55,
-            durability.CurrentDurability);
+            CardZone.DrawPile,
+            zones.GetZone(spentCard.InstanceId));
     }
 
     [Test]
@@ -692,6 +720,32 @@ public class DeckRefreshResolverTests
         Assert.IsFalse(second.CostApplied);
 
         Assert.AreEqual(1, energy.AvailableEnergy);
+    }
+
+    [TestCase(1)]
+    [TestCase(5)]
+    public void Refresh_EmptyDiscard_CanCauseDefeat(
+    int remainingDurability)
+    {
+        resources.TryApplyDamage(
+            55 - remainingDurability);
+
+        var result = resolver.TryRefresh(2);
+
+        Assert.IsTrue(result.IsDefeated);
+        Assert.IsTrue(result.CostApplied);
+        Assert.IsFalse(result.WasRefreshed);
+
+        Assert.AreEqual(
+            remainingDurability,
+            result.DurabilityLost);
+
+        Assert.AreEqual(
+            0,
+            durability.CurrentDurability);
+
+        Assert.IsTrue(durability.IsDefeated);
+        Assert.AreEqual(0, deck.Count);
     }
 
     #endregion

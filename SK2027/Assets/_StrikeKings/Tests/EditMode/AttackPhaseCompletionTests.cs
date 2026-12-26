@@ -20,6 +20,10 @@ public class AttackPhaseCompletionTests
 
     private int nextInstanceId;
 
+    private readonly System.Collections.Generic.List<CardData>
+    nowOrNeverTestDefinitions =
+        new System.Collections.Generic.List<CardData>();
+
     [SetUp]
     public void SetUp()
     {
@@ -82,6 +86,9 @@ public class AttackPhaseCompletionTests
         UnityEngine.Object.DestroyImmediate(fighterOne);
         UnityEngine.Object.DestroyImmediate(fighterTwo);
         UnityEngine.Object.DestroyImmediate(attackDefinition);
+
+        NowOrNeverTestAttempt.DestroyDefinitions(
+    nowOrNeverTestDefinitions);
     }
 
     private CardInstance RegisterCard(
@@ -217,6 +224,11 @@ public class AttackPhaseCompletionTests
     {
         EnterAttackPhase(openingPlayerId);
 
+        NowOrNeverTestAttempt.CreateSyntheticFinalized(
+    phaseManager,
+    ref nextInstanceId,
+    nowOrNeverTestDefinitions);
+
         Assert.IsTrue(
             phaseManager
                 .TryCompleteAttackPhaseAfterFailedNowOrNever(
@@ -247,6 +259,11 @@ public class AttackPhaseCompletionTests
     public void FailedNowOrNever_DoesNotAffectNextTurn()
     {
         EnterAttackPhase();
+
+        NowOrNeverTestAttempt.CreateSyntheticFinalized(
+    phaseManager,
+    ref nextInstanceId,
+    nowOrNeverTestDefinitions);
 
         Assert.IsTrue(
             phaseManager
@@ -550,6 +567,11 @@ public class AttackPhaseCompletionTests
 
         if (failedNowOrNever)
         {
+            NowOrNeverTestAttempt.CreateSyntheticFinalized(
+    phaseManager,
+    ref nextInstanceId,
+    nowOrNeverTestDefinitions);
+
             Assert.IsTrue(
                 phaseManager
                     .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
@@ -645,6 +667,218 @@ public class AttackPhaseCompletionTests
             phaseManager.LastAttackCompletionTurnNumber);
 
         Assert.IsFalse(match.IsResolving);
+    }
+
+    [Test]
+    public void FailedNowOrNever_UnmarkedTurn_IsRejected()
+    {
+        EnterAttackPhase();
+
+        Assert.IsFalse(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.IsFalse(
+            phaseManager
+                .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
+
+        Assert.IsFalse(
+            phaseManager.IsCurrentTurnAttackPhaseCompleted);
+    }
+
+    [Test]
+    public void FailedNowOrNever_UnfinalizedCommitment_IsRejected()
+    {
+        EnterAttackPhase();
+
+        Assert.IsTrue(match.TryBeginResolution());
+
+        try
+        {
+            match.RecordAttackCommitment(
+                4,
+                AttackCommitmentKind.NowOrNever);
+        }
+        finally
+        {
+            Assert.IsTrue(match.TryEndResolution());
+        }
+
+        Assert.IsTrue(
+            match.HasCommittedNowOrNeverThisTurn);
+
+        Assert.IsFalse(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.IsFalse(
+            phaseManager
+                .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
+    }
+
+    [Test]
+    public void FailedNowOrNever_MatchingDice_IsRejected()
+    {
+        EnterAttackPhase();
+
+        var evidence =
+            NowOrNeverTestAttempt.CreateSyntheticFinalized(
+                phaseManager,
+                ref nextInstanceId,
+                nowOrNeverTestDefinitions,
+                3,
+                3);
+
+        Assert.IsTrue(evidence.HasMatchingDice);
+
+        Assert.IsFalse(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.IsFalse(
+            phaseManager
+                .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
+
+        Assert.IsTrue(match.IsActive);
+        Assert.IsNull(match.Winner);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void FailedNowOrNever_ChangedResources_AreRejected(
+        bool replenishEnergy)
+    {
+        EnterAttackPhase();
+
+        NowOrNeverTestAttempt.CreateSyntheticFinalized(
+            phaseManager,
+            ref nextInstanceId,
+            nowOrNeverTestDefinitions);
+
+        if (replenishEnergy)
+        {
+            var definition =
+                ScriptableObject
+                    .CreateInstance<EnergyCardData>();
+
+            nowOrNeverTestDefinitions.Add(definition);
+
+            zones.RegisterCard(
+                new CardInstance(
+                    nextInstanceId++,
+                    playerOne.PlayerId,
+                    definition),
+                CardZone.Energy);
+        }
+        else
+        {
+            Assert.IsTrue(
+                playerOne.ResourceResolver
+                    .TryApplyDamage(1).Success);
+        }
+
+        Assert.IsFalse(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.IsFalse(
+            phaseManager
+                .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
+    }
+
+    [Test]
+    public void FailedNowOrNever_CardRemovedFromDiscard_IsRejected()
+    {
+        EnterAttackPhase();
+
+        var evidence =
+            NowOrNeverTestAttempt.CreateSyntheticFinalized(
+                phaseManager,
+                ref nextInstanceId,
+                nowOrNeverTestDefinitions);
+
+        Assert.IsTrue(
+            zones.TryTransferCard(
+                evidence.Card.InstanceId,
+                CardZone.DiscardPile,
+                CardZone.Hand));
+
+        Assert.IsFalse(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.IsFalse(
+            phaseManager
+                .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
+    }
+
+    [Test]
+    public void FailedNowOrNever_ValidQuery_DoesNotMutateState()
+    {
+        EnterAttackPhase();
+
+        var evidence =
+            NowOrNeverTestAttempt.CreateSyntheticFinalized(
+                phaseManager,
+                ref nextInstanceId,
+                nowOrNeverTestDefinitions);
+
+        int discardCount =
+            playerOne.DiscardCount;
+
+        Assert.IsTrue(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.IsTrue(
+            phaseManager
+                .CanCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Attack,
+            match.CurrentPhase);
+
+        Assert.AreEqual(
+            discardCount,
+            playerOne.DiscardCount);
+
+        Assert.IsFalse(
+            phaseManager.IsCurrentTurnAttackPhaseCompleted);
+
+        Assert.IsNull(match.Winner);
+
+        Assert.AreSame(
+            evidence,
+            match.CurrentNowOrNeverFinalization
+                .VictoryEvidence);
+
+        Assert.IsTrue(
+            phaseManager
+                .TryCompleteAttackPhaseAfterFailedNowOrNever(4));
+
+        Assert.AreEqual(
+            MatchPhase.Cleanup,
+            match.CurrentPhase);
     }
 
     #endregion

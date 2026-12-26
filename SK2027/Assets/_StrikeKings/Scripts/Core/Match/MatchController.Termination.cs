@@ -88,6 +88,8 @@ namespace StrikeKings.Core
             ClearPendingResourceVictory();
 
             pendingNowOrNeverEvidence = null;
+
+            pendingAbortedNowOrNeverFinalization = null;
         }
     }
 }
