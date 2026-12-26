@@ -1,0 +1,469 @@
+using System;
+
+namespace StrikeKings.Core
+{
+    public sealed class MatchState
+    {
+        public MatchSettings Settings { get; }
+
+        public PlayerState PlayerOne { get; }
+
+        public PlayerState PlayerTwo { get; }
+
+        public CardZoneManager ZoneManager =>
+            PlayerOne.ZoneManager;
+
+        public MatchMode Mode =>
+            Settings.Mode;
+
+        public MatchStatus Status { get; private set; }
+
+        public MatchPhase CurrentPhase { get; private set; }
+
+        public int TurnNumber { get; private set; }
+
+        public int RoundNumber { get; private set; }
+
+        public PlayerState OpeningPlayer { get; private set; }
+
+        public PlayerState ActivePlayer { get; private set; }
+
+        public PlayerState Winner { get; private set; }
+
+        public VictoryReason VictoryReason { get; private set; }
+
+        public bool IsResolving { get; private set; }
+
+        public bool IsActive =>
+            Status == MatchStatus.Active;
+
+        public bool IsTerminal =>
+            Status == MatchStatus.Completed ||
+            Status == MatchStatus.Aborted;
+
+        public int? ActivePlayerId =>
+            ActivePlayer?.PlayerId;
+
+        public int? OpeningPlayerId =>
+            OpeningPlayer?.PlayerId;
+
+        public int? WinnerId =>
+            Winner?.PlayerId;
+
+        public MatchState(
+            MatchSettings settings,
+            PlayerState playerOne,
+            PlayerState playerTwo)
+        {
+            if (settings == null)
+            {
+                throw new ArgumentNullException(
+                    nameof(settings));
+            }
+
+            ValidateParticipant(
+                playerOne,
+                settings.PlayerOneFighter,
+                nameof(playerOne));
+
+            ValidateParticipant(
+                playerTwo,
+                settings.PlayerTwoFighter,
+                nameof(playerTwo));
+
+            if (playerOne.PlayerId == playerTwo.PlayerId)
+            {
+                throw new ArgumentException(
+                    "Match participants must have unique player IDs.",
+                    nameof(playerTwo));
+            }
+
+            if (!ReferenceEquals(
+                playerOne.ZoneManager,
+                playerTwo.ZoneManager))
+            {
+                throw new ArgumentException(
+                    "Match participants must share a card zone manager.",
+                    nameof(playerTwo));
+            }
+
+            Settings = settings;
+            PlayerOne = playerOne;
+            PlayerTwo = playerTwo;
+
+            Status = MatchStatus.NotStarted;
+            CurrentPhase = MatchPhase.None;
+
+            TurnNumber = 0;
+            RoundNumber = 0;
+        }
+
+        #region Participant Queries
+
+        public bool ContainsPlayer(int playerId)
+        {
+            return TryGetPlayer(
+                playerId,
+                out _);
+        }
+
+        public bool TryGetPlayer(
+            int playerId,
+            out PlayerState player)
+        {
+            if (PlayerOne.PlayerId == playerId)
+            {
+                player = PlayerOne;
+                return true;
+            }
+
+            if (PlayerTwo.PlayerId == playerId)
+            {
+                player = PlayerTwo;
+                return true;
+            }
+
+            player = null;
+            return false;
+        }
+
+        public PlayerState GetPlayer(int playerId)
+        {
+            if (TryGetPlayer(playerId, out var player))
+                return player;
+
+            throw new ArgumentOutOfRangeException(
+                nameof(playerId),
+                "Player is not a participant in this match.");
+        }
+
+        public PlayerState GetOpponent(int playerId)
+        {
+            if (PlayerOne.PlayerId == playerId)
+                return PlayerTwo;
+
+            if (PlayerTwo.PlayerId == playerId)
+                return PlayerOne;
+
+            throw new ArgumentOutOfRangeException(
+                nameof(playerId),
+                "Player is not a participant in this match.");
+        }
+
+        #endregion
+
+        #region Match Lifecycle
+
+        internal bool TryBeginInitialization()
+        {
+            if (Status != MatchStatus.NotStarted)
+                return false;
+
+            if (!AreParticipantsAvailable())
+                return false;
+
+            Status = MatchStatus.Initializing;
+
+            return true;
+        }
+
+        internal bool TryActivate(int openingPlayerId)
+        {
+            if (Status != MatchStatus.Initializing)
+                return false;
+
+            if (!AreParticipantsAvailable())
+                return false;
+
+            if (!PlayerOne.Cards.IsStartingHandInitialized ||
+                !PlayerTwo.Cards.IsStartingHandInitialized)
+            {
+                return false;
+            }
+
+            if (!TryGetPlayer(
+                openingPlayerId,
+                out PlayerState openingPlayer))
+            {
+                return false;
+            }
+
+            OpeningPlayer = openingPlayer;
+            ActivePlayer = openingPlayer;
+
+            TurnNumber = 1;
+            RoundNumber = 1;
+
+            CurrentPhase = MatchPhase.BeginDraw;
+            Status = MatchStatus.Active;
+
+            return true;
+        }
+
+        #endregion
+
+        #region Phase Progression
+
+        internal bool TryAdvancePhase(
+            MatchPhase nextPhase)
+        {
+            if (!CanProgress())
+                return false;
+
+            bool validTransition = CurrentPhase switch
+            {
+                MatchPhase.BeginDraw =>
+                    nextPhase == MatchPhase.EnergyPlacement,
+
+                MatchPhase.EnergyPlacement =>
+                    nextPhase == MatchPhase.Attack,
+
+                MatchPhase.Attack =>
+                    nextPhase == MatchPhase.Cleanup,
+
+                MatchPhase.Cleanup =>
+                    nextPhase == MatchPhase.End,
+
+                _ => false
+            };
+
+            if (!validTransition)
+                return false;
+
+            CurrentPhase = nextPhase;
+
+            return true;
+        }
+
+        #endregion
+
+        #region Turn Progression
+
+        internal bool TryBeginNextTurn(
+            int nextPlayerId,
+            int nextTurnNumber,
+            int nextRoundNumber)
+        {
+            if (!CanProgress())
+                return false;
+
+            if (CurrentPhase != MatchPhase.End)
+                return false;
+
+            if (!TryGetPlayer(
+                nextPlayerId,
+                out PlayerState nextPlayer))
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(
+                nextPlayer,
+                ActivePlayer))
+            {
+                return false;
+            }
+
+            if (TurnNumber == int.MaxValue ||
+                nextTurnNumber != TurnNumber + 1)
+            {
+                return false;
+            }
+
+            bool beginsNewRound = ReferenceEquals(
+                nextPlayer,
+                OpeningPlayer);
+
+            if (beginsNewRound &&
+                RoundNumber == int.MaxValue)
+            {
+                return false;
+            }
+
+            int expectedRoundNumber =
+                beginsNewRound
+                    ? RoundNumber + 1
+                    : RoundNumber;
+
+            if (nextRoundNumber != expectedRoundNumber)
+                return false;
+
+            ActivePlayer = nextPlayer;
+
+            TurnNumber = nextTurnNumber;
+            RoundNumber = nextRoundNumber;
+
+            CurrentPhase = MatchPhase.BeginDraw;
+
+            return true;
+        }
+
+        #endregion
+
+        #region Resolution State
+
+        internal bool TryBeginResolution()
+        {
+            if (!CanProgress())
+                return false;
+
+            IsResolving = true;
+
+            return true;
+        }
+
+        internal bool TryEndResolution()
+        {
+            if (!IsActive || !IsResolving)
+                return false;
+
+            IsResolving = false;
+
+            return true;
+        }
+
+        #endregion
+
+        #region Terminal State
+
+        internal bool TryCompleteMatch(
+            int winnerId,
+            VictoryReason reason)
+        {
+            if (!IsActive || IsResolving)
+                return false;
+
+            if (!TryGetPlayer(
+                winnerId,
+                out PlayerState winner))
+            {
+                return false;
+            }
+
+            PlayerState opponent =
+                GetOpponent(winnerId);
+
+            if (winner.IsDisposed ||
+                opponent.IsDisposed ||
+                !winner.IsActive)
+            {
+                return false;
+            }
+
+            bool validOutcome = reason switch
+            {
+                VictoryReason.DurabilityDepleted =>
+                    opponent.Durability.IsDefeated,
+
+                VictoryReason.DeckExhaustion =>
+                    opponent.Durability.IsDefeated,
+
+                VictoryReason.NowOrNever =>
+                    opponent.IsActive &&
+                    CurrentPhase == MatchPhase.Attack &&
+                    ReferenceEquals(winner, ActivePlayer),
+
+                _ => false
+            };
+
+            if (!validOutcome)
+                return false;
+
+            Winner = winner;
+            VictoryReason = reason;
+
+            SealTerminalState(
+                MatchStatus.Completed);
+
+            return true;
+        }
+
+        internal bool TryAbortMatch()
+        {
+            if (IsResolving)
+                return false;
+
+            if (Status != MatchStatus.Initializing &&
+                Status != MatchStatus.Active)
+            {
+                return false;
+            }
+
+            Winner = null;
+            VictoryReason = VictoryReason.None;
+
+            SealTerminalState(
+                MatchStatus.Aborted);
+
+            return true;
+        }
+
+        private void SealTerminalState(
+            MatchStatus terminalStatus)
+        {
+            ActivePlayer = null;
+            CurrentPhase = MatchPhase.None;
+            IsResolving = false;
+
+            Status = terminalStatus;
+        }
+
+        #endregion
+
+        #region Validation
+
+        private bool CanProgress()
+        {
+            return IsActive &&
+                !IsResolving &&
+                ActivePlayer != null &&
+                OpeningPlayer != null &&
+                AreParticipantsAvailable();
+        }
+
+        private bool AreParticipantsAvailable()
+        {
+            return !PlayerOne.IsDisposed &&
+                !PlayerTwo.IsDisposed &&
+                PlayerOne.IsActive &&
+                PlayerTwo.IsActive;
+        }
+
+        private static void ValidateParticipant(
+            PlayerState player,
+            FighterData expectedFighter,
+            string parameterName)
+        {
+            if (player == null)
+            {
+                throw new ArgumentNullException(
+                    parameterName);
+            }
+
+            if (player.IsDisposed)
+            {
+                throw new ArgumentException(
+                    "Match participant has been disposed.",
+                    parameterName);
+            }
+
+            if (!player.IsActive)
+            {
+                throw new ArgumentException(
+                    "Match participant must be active.",
+                    parameterName);
+            }
+
+            if (!ReferenceEquals(
+                player.Fighter.Definition,
+                expectedFighter))
+            {
+                throw new ArgumentException(
+                    "Participant fighter does not match the match settings.",
+                    parameterName);
+            }
+        }
+
+        #endregion
+    }
+}
