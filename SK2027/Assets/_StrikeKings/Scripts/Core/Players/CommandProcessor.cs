@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+
+namespace StrikeKings.Core
+{
+    // P07: one main-thread authority per runtime match. The trusted host
+    // supplies the independently assigned participant and monotonic clock.
+    // A GameCommand never authorizes its own participant or timestamp.
+    internal sealed partial class CommandProcessor
+    {
+        private readonly MatchController controller;
+        private readonly LegalActionProvider legalActions;
+        private readonly HashSet<Guid> dispatchedCommandIds = new HashSet<Guid>();
+
+        private bool isProcessing;
+        private long lastDecisionVersion;
+        private GameCommandContext? issuedContext;
+        private (int Turn, int Round, MatchPhase Phase, int Owner,
+            int? Window, ReactionWindowState? WindowState, bool Resolving)? issuedStamp;
+
+        internal Guid MatchId { get; }
+        internal bool IsProcessing => isProcessing;
+
+        internal bool BelongsTo(MatchController candidate) =>
+            ReferenceEquals(controller, candidate);
+
+        internal CommandProcessor(MatchController controller)
+        {
+            this.controller = controller ??
+                throw new ArgumentNullException(nameof(controller));
+
+            if (!controller.RequiresScheduledReactions || controller.IsDisposed)
+                throw new InvalidOperationException(
+                    "Participant commands require a live reaction-aware match controller.");
+
+            MatchId = Guid.NewGuid();
+            legalActions = new LegalActionProvider(controller, MatchId);
+            controller.AttachParticipantCommandProcessor(this);
+        }
+
+        internal int? DecisionOwnerId =>
+            !isProcessing && TryReadDecisionStamp(out var stamp)
+                ? stamp.Owner
+                : (int?)null;
+
+        // Host-only pump for clock/closure handling and an own-turn phase
+        // opportunity. No player command or timestamp can initialize it.
+        // Call before exposing legal choices, and after a dispatch.
+        internal bool RefreshDecision(double nowSeconds)
+        {
+            if (isProcessing || IsControllerBusy() || !IsMatchAvailable() ||
+                !ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds))
+                return false;
+
+            isProcessing = true;
+            try
+            {
+                if (!controller.ReactionScheduling.TryAdvanceAndConsume(nowSeconds))
+                {
+                    SynchronizeIssuedDecision();
+                    return false;
+                }
+
+                if (controller.IsActive && !controller.HasPendingVictory &&
+                    !controller.IsResolving && !controller.HasPendingReactionDecision &&
+                    controller.ActivePlayer != null &&
+                    (controller.CurrentPhase == MatchPhase.BeginDraw ||
+                     controller.CurrentPhase == MatchPhase.EnergyPlacement ||
+                     controller.CurrentPhase == MatchPhase.Cleanup ||
+                     (controller.CurrentPhase == MatchPhase.Attack &&
+                      !controller.Match.HasCommittedAttackThisTurn)))
+                {
+                    MatchCommandOutcome outcome = controller.PrepareOwnTurnReaction(
+                        controller.ActivePlayer.PlayerId, nowSeconds);
+
+                    if (outcome != MatchCommandOutcome.Completed &&
+                        outcome != MatchCommandOutcome.PendingReaction)
+                    {
+                        SynchronizeIssuedDecision();
+                        return false;
+                    }
+                }
+
+                SynchronizeIssuedDecision();
+                return true;
+            }
+            finally
+            {
+                isProcessing = false;
+            }
+        }
+
+        // Does not advance time or gameplay. A repeated query of the
+        // same decision reuses the version; it never reveals an owner's
+        // context or card options to another participant.
+        internal LegalActionSet GetLegalActions(int requestingPlayerId)
+        {
+            LegalActionSet Empty() =>
+                new LegalActionSet(requestingPlayerId, default(GameCommandContext),
+                    Array.Empty<GameCommand>());
+
+            if (isProcessing)
+                return Empty();
+
+            SynchronizeIssuedDecision();
+
+            if (!TryReadDecisionStamp(out var stamp) ||
+                stamp.Owner != requestingPlayerId)
+                return Empty();
+
+            if (!issuedContext.HasValue)
+            {
+                if (lastDecisionVersion == long.MaxValue)
+                    throw new InvalidOperationException("Decision version exhausted.");
+
+                long version = ++lastDecisionVersion;
+                issuedContext = new GameCommandContext(
+                    MatchId, stamp.Turn, stamp.Round, stamp.Phase, version);
+                issuedStamp = stamp;
+            }
+
+            return legalActions.GetLegalActions(requestingPlayerId, issuedContext.Value);
+        }
+
+        // Trusted autonomous progression must invalidate snapshots before
+        // a state-changing engine operation not initiated by this processor.
+        // Prefer AdvanceAutomaticResolution for normal engine progression.
+        internal void InvalidateDecisionForAuthorityTransition()
+        {
+            if (isProcessing || IsControllerBusy())
+                throw new InvalidOperationException("A command is in progress.");
+
+            ClearIssuedDecision();
+        }
+
+        internal CommandProcessingResult Submit(
+            int submittingPlayerId, GameCommand command, double nowSeconds)
+        {
+            CommandProcessingResult Reject(CommandProcessingOutcome outcome) =>
+                new CommandProcessingResult(command, outcome);
+
+            if (isProcessing || IsControllerBusy())
+                return Reject(CommandProcessingOutcome.CommandInProgress);
+
+            if (!IsMatchAvailable())
+                return Reject(CommandProcessingOutcome.MatchUnavailable);
+
+            if (command == null)
+                return Reject(CommandProcessingOutcome.InvalidCommand);
+
+            if (submittingPlayerId != command.PlayerId ||
+                !controller.Match.TryGetPlayer(submittingPlayerId, out PlayerState participant) ||
+                participant.IsDisposed || !participant.IsActive)
+                return Reject(CommandProcessingOutcome.InvalidParticipant);
+
+            if (dispatchedCommandIds.Contains(command.CommandId))
+                return Reject(CommandProcessingOutcome.DuplicateCommand);
+
+            // Unauthorized, stale and illegal inputs never advance the
+            // reaction clock or consume a fresh command identity.
+            SynchronizeIssuedDecision();
+
+            if (!TryReadDecisionStamp(out var stamp) ||
+                stamp.Owner != submittingPlayerId)
+                return Reject(CommandProcessingOutcome.NotDecisionOwner);
+
+            if (!issuedContext.HasValue || command.Context != issuedContext.Value)
+                return Reject(CommandProcessingOutcome.StaleContext);
+
+            if (!legalActions.IsLegal(command, issuedContext.Value))
+                return Reject(CommandProcessingOutcome.IllegalAction);
+
+            if (!ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds))
+                return Reject(CommandProcessingOutcome.ClockOrSchedulerRejected);
+
+            isProcessing = true;
+
+            try
+            {
+                // Sample the trusted clock only after static authorization.
+                // A claim at the deadline loses to expiration; an untimed
+                // claimed selection stays legal regardless of elapsed time.
+                if (!controller.ReactionScheduling.TryAdvanceAndConsume(nowSeconds))
+                {
+                    SynchronizeIssuedDecision();
+                    return Reject(CommandProcessingOutcome.ClockOrSchedulerRejected);
+                }
+
+                SynchronizeIssuedDecision();
+
+                if (!issuedContext.HasValue || command.Context != issuedContext.Value)
+                    return Reject(CommandProcessingOutcome.StaleContext);
+
+                if (!legalActions.IsLegal(command, issuedContext.Value))
+                    return Reject(CommandProcessingOutcome.IllegalAction);
+
+                // Reserve before any irreversible action, even if dispatch
+                // returns PendingReaction or throws. Retry with a fresh
+                // decision/version and identity, never replay this request.
+                dispatchedCommandIds.Add(command.CommandId);
+                ClearIssuedDecision();
+
+                return Dispatch(command, nowSeconds);
+            }
+            finally
+            {
+                isProcessing = false;
+            }
+        }
+
+        private bool IsMatchAvailable() =>
+            !controller.IsDisposed &&
+            !controller.IsInitializingMatch &&
+            controller.IsActive &&
+            !controller.HasPendingVictory;
+
+        private bool IsControllerBusy() =>
+            !controller.IsDisposed &&
+            (controller.IsExecutingCommand ||
+             controller.IsInitializingMatch ||
+             controller.ZoneManager.IsPublishingChanges ||
+             controller.Reactions.IsProcessingSelection);
+
+        private bool TryReadDecisionStamp(
+            out (int Turn, int Round, MatchPhase Phase, int Owner,
+                 int? Window, ReactionWindowState? WindowState, bool Resolving) stamp)
+        {
+            stamp = default;
+
+            if (!IsMatchAvailable() || IsControllerBusy())
+                return false;
+
+            MatchPhase phase = controller.CurrentPhase;
+            if (phase != MatchPhase.BeginDraw && phase != MatchPhase.EnergyPlacement &&
+                phase != MatchPhase.Attack && phase != MatchPhase.Cleanup &&
+                phase != MatchPhase.End)
+                return false;
+
+            ReactionManager manager = controller.Reactions;
+            int? owner = manager.DecisionOwnerId;
+
+            if (!owner.HasValue ||
+                manager.HasPendingClosure ||
+                manager.HasPendingSpecialCommitment ||
+                !controller.Match.TryGetPlayer(owner.Value, out PlayerState participant) ||
+                participant.IsDisposed || !participant.IsActive)
+                return false;
+
+            if (controller.HasPendingReactionDecision)
+            {
+                if (!manager.CurrentWindowId.HasValue ||
+                    !controller.IsCurrentScheduledReactionContext(manager))
+                    return false;
+            }
+            else if ((phase == MatchPhase.Attack &&
+                      controller.Match.HasCommittedAttackThisTurn) ||
+                     !manager.CanProcessTurnDecision(owner.Value))
+            {
+                // Automatic attack resolution is not a participant choice.
+                return false;
+            }
+
+            stamp = (controller.TurnNumber, controller.RoundNumber, phase,
+                owner.Value, manager.CurrentWindowId, manager.CurrentState,
+                controller.IsResolving);
+
+            return true;
+        }
+
+        private void SynchronizeIssuedDecision()
+        {
+            if (issuedContext.HasValue &&
+                (!issuedStamp.HasValue || !TryReadDecisionStamp(out var stamp) ||
+                 !issuedStamp.Value.Equals(stamp)))
+                ClearIssuedDecision();
+        }
+
+        private void ClearIssuedDecision()
+        {
+            issuedContext = null;
+            issuedStamp = null;
+        }
+    }
+}

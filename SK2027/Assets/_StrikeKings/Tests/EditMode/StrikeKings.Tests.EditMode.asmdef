@@ -6,7 +6,10 @@
         "UnityEditor.TestRunner",
         "StrikeKings.Core",
         "StrikeKings.AI",
-        "StrikeKings.Analytics"
+        "StrikeKings.Analytics",
+        "StrikeKings.Input",
+        "Unity.InputSystem",
+        "Unity.InputSystem.TestFramework"
     ],
     "includePlatforms": [
         "Editor"
