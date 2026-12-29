@@ -12,7 +12,8 @@ namespace StrikeKings.Core
         TransferRejected,
         ResolutionReleaseRejected,
         Finalized,
-        FinalizedWithoutSuccessfulEffect
+        FinalizedWithoutSuccessfulEffect,
+        ReactionAuthorityRequired
     }
 
     public readonly struct SpecialCardFinalizationResult

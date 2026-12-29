@@ -79,6 +79,14 @@ namespace StrikeKings.Core
             AttackAttemptExecution execution = null,
             AttackResult attack = null)
         {
+            if (!Match.TryAuthorizeSpecialReactionOperation(
+                    this, SpecialReactionAuthorityOperation.Commit))
+            {
+                return new SpecialCardCommitmentResult(
+                    SpecialCardCommitmentOutcome
+                        .ReactionAuthorityRequired);
+            }
+
             if (isCommittingSpecial ||
                 HasActiveCommitment)
             {

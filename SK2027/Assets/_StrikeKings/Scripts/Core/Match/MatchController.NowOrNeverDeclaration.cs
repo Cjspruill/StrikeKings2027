@@ -6,7 +6,7 @@ namespace StrikeKings.Core
             int playerId,
             int cardInstanceId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             return NowOrNeverValidation

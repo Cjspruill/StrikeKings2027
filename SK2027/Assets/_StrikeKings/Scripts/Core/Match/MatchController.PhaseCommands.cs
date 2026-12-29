@@ -28,7 +28,8 @@ namespace StrikeKings.Core
 
         private PhaseCompletionCommandResult ExecutePhaseCompletion(
             int playerId,
-            Func<int, bool> completePhase)
+            Func<int, bool> completePhase,
+            ReactionDispatchAction? action = null)
         {
             MatchPhase phaseBefore =
                 Match.CurrentPhase;
@@ -37,7 +38,10 @@ namespace StrikeKings.Core
                 Match.TurnNumber;
 
             MatchCommandOutcome? blockReason =
-                GetPhaseCommandBlockReason();
+                action.HasValue
+                    ? GetAuthorizedGameplayCommandBlockReason(
+                        action.Value)
+                    : GetGameplayCommandBlockReason();
 
             if (blockReason.HasValue)
             {

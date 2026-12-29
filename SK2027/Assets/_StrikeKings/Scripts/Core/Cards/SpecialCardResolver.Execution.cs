@@ -12,6 +12,15 @@ namespace StrikeKings.Core
                 SpecialCardCommitment commitment,
                 EffectData definition)
         {
+            if (!Match.TryAuthorizeSpecialReactionOperation(
+                    this, SpecialReactionAuthorityOperation.Execute))
+            {
+                return new SpecialCardExecutionResult(
+                    SpecialCardExecutionOutcome
+                        .ReactionAuthorityRequired,
+                    commitment);
+            }
+
             if (isCommittingSpecial ||
                 isExecutingSpecial ||
                 effects.IsResolvingResourceEffect ||
@@ -84,6 +93,8 @@ namespace StrikeKings.Core
 
             try
             {
+                pendingAuthorizedEffectDefinition = definition;
+
                 EffectResolutionResult resolution =
                     ResolveCommittedSpecialEffect(
                         commitment,
@@ -125,6 +136,7 @@ namespace StrikeKings.Core
             }
             finally
             {
+                pendingAuthorizedEffectDefinition = null;
                 isExecutingSpecial = false;
             }
         }

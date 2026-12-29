@@ -29,7 +29,7 @@ namespace StrikeKings.Core
             bool burnOutActive = false,
             bool stunnedActive = false)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             if (!HasAttackDeclarationPhaseContext(attackerId))
@@ -86,7 +86,8 @@ namespace StrikeKings.Core
             }
 
             MatchCommandOutcome? blockReason =
-                GetPhaseCommandBlockReason();
+                GetAuthorizedGameplayCommandBlockReason(
+                    ReactionDispatchAction.DeclareAttack);
 
             if (blockReason.HasValue)
                 return Finish(blockReason.Value);

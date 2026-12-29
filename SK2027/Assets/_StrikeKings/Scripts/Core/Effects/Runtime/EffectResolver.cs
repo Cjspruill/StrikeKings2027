@@ -140,6 +140,13 @@ namespace StrikeKings.Core
 
             if (definition.Group == EffectGroup.Special)
             {
+                if (!Match.TryAuthorizeSpecialReactionEffect(
+                        this, definition))
+                {
+                    return EffectResolutionOutcome
+                        .ReactionAuthorityRequired;
+                }
+
                 if (sourcePlayerId != ownerId)
                 {
                     return EffectResolutionOutcome

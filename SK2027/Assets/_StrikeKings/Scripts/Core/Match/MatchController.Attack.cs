@@ -4,7 +4,7 @@ namespace StrikeKings.Core
     {
         public bool CanCompleteAttackPhase(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             if (Match.HasCommittedAttackThisTurn)
@@ -23,7 +23,8 @@ namespace StrikeKings.Core
         {
             return ExecutePhaseCompletion(
                 playerId,
-                TryCompleteNormalAttackPhase);
+                TryCompleteNormalAttackPhase,
+                ReactionDispatchAction.CompleteAttack);
         }
 
         private bool TryCompleteNormalAttackPhase(int playerId)

@@ -9,6 +9,8 @@ namespace StrikeKings.Core
         ResolutionInProgress = 4,
         PhaseRejected = 5,
         VictoryResolutionRejected = 6,
-        PendingVictory = 7
+        PendingVictory = 7,
+        PendingReaction = 8,
+        ReactionAuthorityRequired = 9
     }
 }

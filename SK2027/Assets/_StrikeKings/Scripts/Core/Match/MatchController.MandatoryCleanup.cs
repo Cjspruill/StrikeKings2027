@@ -8,7 +8,7 @@ namespace StrikeKings.Core
         public int? GetRequiredCleanupDiscardCount(
             int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return null;
 
             return PhaseManager.GetRequiredCleanupDiscardCount(
@@ -18,7 +18,7 @@ namespace StrikeKings.Core
         public IReadOnlyList<CardInstance>
             GetEligibleMandatoryCleanupCards(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
             {
                 return Array.Empty<CardInstance>();
             }
@@ -30,7 +30,7 @@ namespace StrikeKings.Core
         public bool CanResolveMandatoryCleanup(
             int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             return PhaseManager.CanResolveMandatoryCleanup(
@@ -41,7 +41,7 @@ namespace StrikeKings.Core
             int playerId,
             IReadOnlyList<int> selectedInstanceIds)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             return PhaseManager.CanResolveMandatoryCleanup(
@@ -57,7 +57,8 @@ namespace StrikeKings.Core
                 Match.CurrentPhase;
 
             MatchCommandOutcome? blockReason =
-                GetPhaseCommandBlockReason();
+                GetAuthorizedGameplayCommandBlockReason(
+                    ReactionDispatchAction.MandatoryCleanup);
 
             if (blockReason.HasValue)
             {

@@ -11,6 +11,14 @@ namespace StrikeKings.Core
             TryFinalizeCommittedSpecial(
                 SpecialCardCommitment commitment)
         {
+            if (!Match.TryAuthorizeSpecialReactionOperation(
+                    this, SpecialReactionAuthorityOperation.Finalize))
+            {
+                return RejectSpecialFinalization(
+                    SpecialCardFinalizationOutcome
+                        .ReactionAuthorityRequired);
+            }
+
             if (isCommittingSpecial ||
                 isExecutingSpecial ||
                 isFinalizingSpecial ||

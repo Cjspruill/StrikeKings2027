@@ -43,12 +43,18 @@ namespace StrikeKings.Core
                 return MatchCommandOutcome.PhaseRejected;
             }
 
+            if (HasPendingReactionDecision)
+            {
+                return MatchCommandOutcome.PendingReaction;
+            }
+
             return null;
         }
 
         private AttackResolutionCommandResult<T>
      ExecuteAttackResolutionCommand<T>(
          AttackChainResolutionSession session,
+         ReactionDispatchAction action,
          Func<T> execute,
          Func<T, bool> isSuccessful)
      where T : struct
@@ -57,7 +63,8 @@ namespace StrikeKings.Core
                 session?.State;
 
             MatchCommandOutcome? blockReason =
-                GetAttackResolutionCommandBlockReason(session);
+                GetAuthorizedAttackResolutionCommandBlockReason(
+                    session, action);
 
             if (blockReason.HasValue)
             {
@@ -141,6 +148,7 @@ namespace StrikeKings.Core
         {
             return ExecuteAttackResolutionCommand(
                 session,
+                ReactionDispatchAction.BeginAttackAttempt,
                 () =>
                 {
                     ApplyLiveAttackCostAndLinkModifiers(
@@ -187,6 +195,7 @@ namespace StrikeKings.Core
         {
             return ExecuteAttackResolutionCommand(
                 session,
+                ReactionDispatchAction.ResolveAttackContact,
                 () =>
                 {
                     if (!TryApplyLiveDefenseModifiers(
@@ -240,6 +249,7 @@ namespace StrikeKings.Core
         {
             return ExecuteAttackResolutionCommand(
                 session,
+                ReactionDispatchAction.FinalizeAttackAttempt,
                 () => FinalizeAttackWithLiveFinisher(
                     session,
                     expectedAttack),
@@ -253,6 +263,7 @@ namespace StrikeKings.Core
         {
             return ExecuteAttackResolutionCommand(
                 session,
+                ReactionDispatchAction.InterruptAttack,
                 () => Attacks.TryInterruptSequence(
                     session,
                     expectedResolvedAttemptCount),

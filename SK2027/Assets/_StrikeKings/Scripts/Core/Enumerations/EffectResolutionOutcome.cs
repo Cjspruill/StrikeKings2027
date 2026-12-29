@@ -15,6 +15,7 @@ namespace StrikeKings.Core
         ResourceTransactionRejected = 10,
         ResolutionInProgress = 11,
         CardOperationRejected = 12,
-        CardOperationInterrupted = 13
+        CardOperationInterrupted = 13,
+        ReactionAuthorityRequired = 14
     }
 }

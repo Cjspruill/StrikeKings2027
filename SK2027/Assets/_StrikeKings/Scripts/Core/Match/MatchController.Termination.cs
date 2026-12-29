@@ -71,7 +71,7 @@ namespace StrikeKings.Core
                 return MatchCommandOutcome.CommandInProgress;
             }
 
-            if (Match.IsResolving)
+            if (Match.IsResolving || HasInFlightReactionSelection)
             {
                 return MatchCommandOutcome.ResolutionInProgress;
             }

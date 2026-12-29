@@ -11,7 +11,7 @@ namespace StrikeKings.Core
 
         public bool CanResolveBeginDraw(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
             {
                 return false;
             }
@@ -32,7 +32,8 @@ namespace StrikeKings.Core
             int playerId)
         {
             MatchCommandOutcome? blockReason =
-                GetCommandBlockReason();
+                GetAuthorizedGameplayCommandBlockReason(
+                    ReactionDispatchAction.BeginDraw);
 
             if (blockReason.HasValue)
             {

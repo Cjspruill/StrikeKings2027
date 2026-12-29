@@ -81,7 +81,8 @@ namespace StrikeKings.Core
 
             if (IsInitializingMatch ||
                 IsExecutingCommand ||
-                Match.IsResolving)
+                Match.IsResolving ||
+                HasInFlightReactionSelection)
             {
                 throw new InvalidOperationException(
                     "Cannot dispose a match during command execution, " +
@@ -100,6 +101,9 @@ namespace StrikeKings.Core
                         "Unable to abort match before disposal.");
                 }
             }
+
+            // Also verifies a terminal match has no stranded decision.
+            CompleteTerminalReactionLifecycle();
 
             isDisposed = true;
 

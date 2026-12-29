@@ -11,7 +11,8 @@ namespace StrikeKings.Core
         InvalidCardZone,
         EffectRejected,
         EffectInterrupted,
-        Resolved
+        Resolved,
+        ReactionAuthorityRequired
     }
 
     public readonly struct SpecialCardExecutionResult

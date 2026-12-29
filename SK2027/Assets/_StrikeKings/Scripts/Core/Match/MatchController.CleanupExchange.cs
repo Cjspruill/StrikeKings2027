@@ -16,7 +16,7 @@ namespace StrikeKings.Core
         public IReadOnlyList<CardInstance>
             GetEligibleCleanupExchangeCards(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
             {
                 return Array.Empty<CardInstance>();
             }
@@ -27,7 +27,7 @@ namespace StrikeKings.Core
 
         public bool CanOfferCleanupExchange(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             return PhaseManager.CanOfferCleanupExchange(
@@ -39,7 +39,8 @@ namespace StrikeKings.Core
             int? selectedInstanceId)
         {
             MatchCommandOutcome? blockReason =
-                GetPhaseCommandBlockReason();
+                GetAuthorizedGameplayCommandBlockReason(
+                    ReactionDispatchAction.CleanupExchange);
 
             if (blockReason.HasValue)
             {

@@ -10,7 +10,8 @@ namespace StrikeKings.Core
         ResolutionRejected,
         TransferRejected,
         ResolutionReleaseRejected,
-        Committed
+        Committed,
+        ReactionAuthorityRequired
     }
 
     public readonly struct SpecialCardCommitmentResult

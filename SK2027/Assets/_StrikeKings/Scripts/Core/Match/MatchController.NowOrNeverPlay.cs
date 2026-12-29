@@ -10,7 +10,8 @@ namespace StrikeKings.Core
                 Match.CurrentPhase;
 
             MatchCommandOutcome? blockReason =
-                GetPhaseCommandBlockReason();
+                GetAuthorizedGameplayCommandBlockReason(
+                    ReactionDispatchAction.PlayNowOrNever);
 
             if (blockReason.HasValue)
             {

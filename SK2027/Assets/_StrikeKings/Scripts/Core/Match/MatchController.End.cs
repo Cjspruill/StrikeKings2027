@@ -4,7 +4,7 @@ namespace StrikeKings.Core
     {
         public bool CanCompleteEndPhase(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             return PhaseManager.CanCompleteEndPhase(playerId);
@@ -15,7 +15,8 @@ namespace StrikeKings.Core
         {
             return ExecutePhaseCompletion(
                 playerId,
-                PhaseManager.TryCompleteEndPhase);
+                PhaseManager.TryCompleteEndPhase,
+                ReactionDispatchAction.CompleteEnd);
         }
     }
 }

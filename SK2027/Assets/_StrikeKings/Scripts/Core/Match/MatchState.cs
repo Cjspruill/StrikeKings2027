@@ -2,7 +2,7 @@ using System;
 
 namespace StrikeKings.Core
 {
-    public sealed class MatchState
+    public sealed partial class MatchState
     {
         public MatchSettings Settings { get; }
 
@@ -422,7 +422,8 @@ namespace StrikeKings.Core
                 _ => false
             };
 
-            if (!validOutcome)
+            if (!validOutcome ||
+                !CanSealReactionLifecycle(MatchStatus.Completed))
                 return false;
 
             Winner = winner;
@@ -444,6 +445,9 @@ namespace StrikeKings.Core
             {
                 return false;
             }
+
+            if (!CanSealReactionLifecycle(MatchStatus.Aborted))
+                return false;
 
             Winner = null;
             VictoryReason = VictoryReason.None;
@@ -476,6 +480,7 @@ namespace StrikeKings.Core
             IsResolving = false;
 
             Status = terminalStatus;
+            NotifyReactionMatchTerminated();
         }
 
         #endregion

@@ -8,7 +8,7 @@ namespace StrikeKings.Core
         public IReadOnlyList<CardInstance> GetEligibleEnergyCards(
             int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
             {
                 return Array.Empty<CardInstance>();
             }
@@ -21,7 +21,7 @@ namespace StrikeKings.Core
             int playerId,
             int instanceId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             return PhaseManager.CanPlaceEnergy(
@@ -31,7 +31,7 @@ namespace StrikeKings.Core
 
         public bool CanCompleteEnergyPhase(int playerId)
         {
-            if (GetPhaseCommandBlockReason().HasValue)
+            if (GetGameplayCommandBlockReason().HasValue)
                 return false;
 
             if (!PhaseManager.CanProcessOwnTurnPhase(
@@ -52,7 +52,8 @@ namespace StrikeKings.Core
             int instanceId)
         {
             MatchCommandOutcome? blockReason =
-                GetPhaseCommandBlockReason();
+                GetAuthorizedGameplayCommandBlockReason(
+                    ReactionDispatchAction.PlaceEnergy);
 
             if (blockReason.HasValue)
             {
@@ -93,7 +94,8 @@ namespace StrikeKings.Core
         {
             return ExecutePhaseCompletion(
                 playerId,
-                PhaseManager.TryCompleteEnergyPhase);
+                PhaseManager.TryCompleteEnergyPhase,
+                ReactionDispatchAction.CompleteEnergy);
         }
     }
 }

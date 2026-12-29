@@ -5,7 +5,8 @@ namespace StrikeKings.Core
         internal bool TryMarkUnexecutedEffectFailed()
         {
             if (State !=
-                SpecialCardCommitmentState.Committed)
+                SpecialCardCommitmentState.Committed ||
+                !Match.TryAuthorizeSpecialReactionFailure(this))
             {
                 return false;
             }
