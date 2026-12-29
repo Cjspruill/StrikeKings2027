@@ -19,6 +19,13 @@ namespace StrikeKings.Core
                     AttackChainFinalizationOutcome.InvalidState);
             }
 
+            if (session.IsCurrentFinisherActivationInProgress)
+            {
+                return new AttackChainFinalizationResult(
+                    AttackChainFinalizationOutcome
+                        .FinalizationPending);
+            }
+
             session.State =
                 AttackChainResolutionState.FinalizingAttempt;
 

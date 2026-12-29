@@ -167,6 +167,25 @@ namespace StrikeKings.Core
                 AttackCommitment,
                 AttackChains);
 
+            Effects = new EffectResolver(
+    Match,
+    Attacks,
+    Randomness);
+
+            TurnManager.AttachEffectLifetimes(
+    Effects);
+
+            SpecialCards = new SpecialCardResolver(
+                Effects);
+
+            FinisherEffects = new FinisherEffectResolver(
+                Effects);
+
+            EffectDefinitions =
+    Settings.EffectDefinitionCatalog != null
+        ? Settings.EffectDefinitionCatalog.CreateLookup()
+        : null;
+
             NowOrNeverValidation = new NowOrNeverValidator(PhaseManager);
 
             NowOrNeverCommitments =

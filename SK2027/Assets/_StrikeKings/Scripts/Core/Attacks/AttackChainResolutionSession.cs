@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace StrikeKings.Core
 {
-    public sealed class AttackChainResolutionSession
+    public sealed partial class AttackChainResolutionSession
     {
         public AttackChain Chain { get; }
 

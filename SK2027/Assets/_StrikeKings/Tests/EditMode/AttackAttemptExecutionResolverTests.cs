@@ -22,6 +22,7 @@ public partial class AttackAttemptExecutionResolverTests
 
     private DiceService dice;
     private DiceService referenceDice;
+    private RandomService gameplayRandomness;
 
     private AttackSequenceCommitmentResolver commitment;
     private AttackAttemptPreparationResolver preparationResolver;
@@ -108,7 +109,9 @@ public partial class AttackAttemptExecutionResolverTests
         preparationResolver =
             new AttackAttemptPreparationResolver(validator);
 
-        dice = new DiceService(new RandomService(Seed));
+        gameplayRandomness = new RandomService(Seed);
+
+        dice = new DiceService(gameplayRandomness);
 
         referenceDice =
             new DiceService(new RandomService(Seed));

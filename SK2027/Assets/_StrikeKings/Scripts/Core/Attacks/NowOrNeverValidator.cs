@@ -128,6 +128,21 @@ namespace StrikeKings.Core
                     availableEnergy);
             }
 
+            PlayerState opponent =
+    Match.GetOpponent(playerId);
+
+            if (ModifierResolver.PreventsNewAttackTargeting(
+                opponent.Effects,
+                Match.TurnNumber,
+                Match.RoundNumber))
+            {
+                return Finish(
+                    NowOrNeverValidationOutcome
+                        .TargetProtectedByIntimidate,
+                    card,
+                    availableEnergy);
+            }
+
             return Finish(
                 NowOrNeverValidationOutcome.Valid,
                 card,

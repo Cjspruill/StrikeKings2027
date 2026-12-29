@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace StrikeKings.Core
 {
-    public sealed class PlayerCardOperationResolver
+    public sealed partial class PlayerCardOperationResolver
     {
         public const int NormalTurnDrawCount = 2;
 

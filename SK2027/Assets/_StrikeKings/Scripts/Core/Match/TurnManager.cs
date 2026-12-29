@@ -2,7 +2,7 @@ using System;
 
 namespace StrikeKings.Core
 {
-    public sealed class TurnManager
+    public sealed partial class TurnManager
     {
         public MatchState Match { get; }
 
@@ -80,6 +80,11 @@ namespace StrikeKings.Core
                 Match.RoundNumber >
                     LastInitializedRoundNumber;
 
+            if (!TryBindCurrentTurnEffectLifetimes())
+            {
+                return false;
+            }
+
             if (beginsNewRound)
             {
                 InitializeRound();
@@ -106,14 +111,16 @@ namespace StrikeKings.Core
                 Match.RoundNumber;
         }
 
-        private static void InitializeOwnerTurn(
-            PlayerState player)
+        private void InitializeOwnerTurn(
+      PlayerState player)
         {
             player.AbilityController
                 .OnOwnerTurnStarted();
 
             player.Energy
                 .OnOwnerTurnStarted();
+
+            BindCurrentTurnPlacementModifiers(player);
         }
 
         #endregion
@@ -159,9 +166,15 @@ namespace StrikeKings.Core
                 Match.TurnNumber + 1;
 
             int nextRoundNumber =
-                beginsNewRound
-                    ? Match.RoundNumber + 1
-                    : Match.RoundNumber;
+       beginsNewRound
+           ? Match.RoundNumber + 1
+           : Match.RoundNumber;
+
+            if (!TryExpireOutgoingTurnEffectLifetimes(
+                beginsNewRound))
+            {
+                return false;
+            }
 
             return Match.TryBeginNextTurn(
                 nextPlayer.PlayerId,

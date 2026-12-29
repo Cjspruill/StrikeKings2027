@@ -24,6 +24,9 @@ namespace StrikeKings.Core
         public event Action<IReadOnlyList<CardZoneChange>>
             OnTransactionCommitted;
 
+        internal bool IsPublishingChanges =>
+    isPublishing;
+
         internal void RegisterCard(
             CardInstance card,
             CardZone initialZone)

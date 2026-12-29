@@ -13,6 +13,9 @@ namespace StrikeKings.Core
         public int OwnerId =>
             drawResolver.OwnerId;
 
+        internal bool IsResolving =>
+    isResolving;
+
         public DrawSequenceResolver(
             HandDrawResolver drawResolver,
             DeckRefreshResolver refreshResolver)

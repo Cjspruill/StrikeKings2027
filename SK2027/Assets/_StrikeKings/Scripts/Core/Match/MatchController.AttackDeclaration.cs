@@ -17,7 +17,8 @@ namespace StrikeKings.Core
 
             return Match.ActivePlayer != null &&
                    Match.ActivePlayer.CardOperations
-                       .LastResolvedTurnNumber == Match.TurnNumber;
+                       .LastResolvedTurnNumber ==
+                            Match.TurnNumber;
         }
 
         internal bool CanDeclareAttackSequence(
@@ -41,6 +42,12 @@ namespace StrikeKings.Core
                 return false;
             }
 
+            ApplyLiveAttackCostAndLinkModifiers(
+                attackerId,
+                ref effectCostModifier,
+                ref burnOutActive,
+                ref stunnedActive);
+
             return Attacks.ValidateDeclaration(
                 attackerId,
                 defenderId,
@@ -50,15 +57,18 @@ namespace StrikeKings.Core
                 stunnedActive).IsValid;
         }
 
-        internal AttackDeclarationCommandResult DeclareAttackSequence(
-            int attackerId,
-            int defenderId,
-            AttackSequenceSelection sequence,
-            int effectCostModifier = 0,
-            bool burnOutActive = false,
-            bool stunnedActive = false)
+        internal AttackDeclarationCommandResult
+            DeclareAttackSequence(
+                int attackerId,
+                int defenderId,
+                AttackSequenceSelection sequence,
+                int effectCostModifier = 0,
+                bool burnOutActive = false,
+                bool stunnedActive = false)
         {
-            MatchPhase phaseBefore = Match.CurrentPhase;
+            MatchPhase phaseBefore =
+                Match.CurrentPhase;
+
             int turnNumber = Match.TurnNumber;
 
             AttackDeclarationCommandResult Finish(
@@ -82,12 +92,21 @@ namespace StrikeKings.Core
                 return Finish(blockReason.Value);
 
             if (!HasAttackDeclarationPhaseContext(attackerId))
-                return Finish(MatchCommandOutcome.PhaseRejected);
+            {
+                return Finish(
+                    MatchCommandOutcome.PhaseRejected);
+            }
 
             isExecutingCommand = true;
 
             try
             {
+                ApplyLiveAttackCostAndLinkModifiers(
+                    attackerId,
+                    ref effectCostModifier,
+                    ref burnOutActive,
+                    ref stunnedActive);
+
                 AttackDeclarationResult declaration =
                     Attacks.TryDeclareSequence(
                         attackerId,

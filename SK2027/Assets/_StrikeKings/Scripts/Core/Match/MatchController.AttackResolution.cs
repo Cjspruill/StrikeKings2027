@@ -74,6 +74,10 @@ namespace StrikeKings.Core
             {
                 T result = execute();
 
+                ProcessAttackEffectBoundaries(
+    session,
+    result);
+
                 MatchCommandOutcome outcome =
                     isSuccessful(result)
                         ? MatchCommandOutcome.Completed
@@ -126,58 +130,117 @@ namespace StrikeKings.Core
         }
 
         internal AttackResolutionCommandResult<AttackChainBeginAttemptResult>
-            BeginAttackAttempt(
-                AttackChainResolutionSession session,
-                int expectedAttemptIndex,
-                int effectCostModifier = 0,
-                int thresholdModifier = 0,
-                int effectRollModifier = 0,
-                bool burnOutActive = false,
-                bool stunnedActive = false)
+        BeginAttackAttempt(
+            AttackChainResolutionSession session,
+            int expectedAttemptIndex,
+            int effectCostModifier = 0,
+            int thresholdModifier = 0,
+            int effectRollModifier = 0,
+            bool burnOutActive = false,
+            bool stunnedActive = false)
         {
             return ExecuteAttackResolutionCommand(
                 session,
-                () => Attacks.TryBeginNextAttempt(
-                    session,
-                    expectedAttemptIndex,
-                    effectCostModifier,
-                    thresholdModifier,
-                    effectRollModifier,
-                    burnOutActive,
-                    stunnedActive),
+                () =>
+                {
+                    ApplyLiveAttackCostAndLinkModifiers(
+                        session.Chain.AttackerId,
+                        ref effectCostModifier,
+                        ref burnOutActive,
+                        ref stunnedActive);
+
+                    EffectInstance accuracyEffect =
+                        ApplyLiveAttackAccuracyModifiers(
+                            session.Chain.AttackerId,
+                            ref thresholdModifier,
+                            ref effectRollModifier);
+
+                    AttackChainBeginAttemptResult result =
+                        Attacks.TryBeginNextAttempt(
+                            session,
+                            expectedAttemptIndex,
+                            effectCostModifier,
+                            thresholdModifier,
+                            effectRollModifier,
+                            burnOutActive,
+                            stunnedActive);
+
+                    ConsumeAppliedAccuracyEffect(
+                        session,
+                        result,
+                        accuracyEffect);
+
+                    return result;
+                },
                 result => result.Success);
         }
 
         internal AttackResolutionCommandResult<AttackChainContactResult>
-            ResolveAttackContact(
-                AttackChainResolutionSession session,
-                AttackAttemptExecution expectedExecution,
-                AttackDefenseReaction defenseReaction =
-                    AttackDefenseReaction.None,
-                int effectDamageModifier = 0,
-                bool halveDamage = false,
-                bool authorizedBiteDown = false)
+       ResolveAttackContact(
+           AttackChainResolutionSession session,
+           AttackAttemptExecution expectedExecution,
+           AttackDefenseReaction defenseReaction =
+               AttackDefenseReaction.None,
+           int effectDamageModifier = 0,
+           bool halveDamage = false,
+           bool authorizedBiteDown = false)
         {
             return ExecuteAttackResolutionCommand(
                 session,
-                () => Attacks.TryResolveContact(
-                    session,
-                    expectedExecution,
-                    defenseReaction,
-                    effectDamageModifier,
-                    halveDamage,
-                    authorizedBiteDown),
+                () =>
+                {
+                    if (!TryApplyLiveDefenseModifiers(
+                        session,
+                        expectedExecution,
+                        ref defenseReaction,
+                        ref authorizedBiteDown,
+                        out EffectInstance defenseEffect))
+                    {
+                        return new AttackChainContactResult(
+                            AttackChainContactOutcome.InvalidState);
+                    }
+
+                    ApplyLiveAttackDamageModifiers(
+                        session.Chain.AttackerId,
+                        ref effectDamageModifier,
+                        ref halveDamage,
+                        out EffectInstance damageBonus,
+                        out EffectInstance stagger);
+
+                    AttackChainContactResult result =
+                        Attacks.TryResolveContact(
+                            session,
+                            expectedExecution,
+                            defenseReaction,
+                            effectDamageModifier,
+                            halveDamage,
+                            authorizedBiteDown);
+
+                    ConsumeAppliedDamageEffects(
+                        session,
+                        result,
+                        damageBonus,
+                        stagger);
+
+                    ConsumeAppliedDefenseEffect(
+                        session,
+                        result,
+                        defenseEffect);
+
+                    return result;
+                },
                 result => result.Success);
         }
 
-        internal AttackResolutionCommandResult<AttackChainFinalizationResult>
-            FinalizeAttackAttempt(
-                AttackChainResolutionSession session,
-                AttackResult expectedAttack)
+        internal AttackResolutionCommandResult<
+      AttackChainFinalizationResult>
+      FinalizeAttackAttempt(
+          AttackChainResolutionSession session,
+          AttackResult expectedAttack)
         {
             return ExecuteAttackResolutionCommand(
                 session,
-                () => Attacks.TryFinalizeCurrentAttempt(
+                () => FinalizeAttackWithLiveFinisher(
                     session,
                     expectedAttack),
                 result => result.Success);

@@ -6,18 +6,31 @@ namespace StrikeKings.Core
     public sealed class EnergySystem
     {
         public const int MaxEnergy =
-    CardZoneManager.EnergyZoneCapacity;
+            CardZoneManager.EnergyZoneCapacity;
+
         public const int BasePlacementAllowance = 2;
 
         private readonly CardZoneManager zoneManager;
-        internal CardZoneManager ZoneManager => zoneManager;
+
+        private int placementAllowance =
+            BasePlacementAllowance;
+
+        private Func<int?> turnPlacementAllowanceEvaluator;
+
+        internal CardZoneManager ZoneManager =>
+            zoneManager;
 
         public int OwnerId { get; }
 
-        public int EnergyPlacedThisTurn { get; private set; }
+        public int EnergyPlacedThisTurn
+        {
+            get;
+            private set;
+        }
 
-        public int PlacementAllowance { get; private set; }
-            = BasePlacementAllowance;
+        public int PlacementAllowance =>
+            turnPlacementAllowanceEvaluator?.Invoke()
+                ?? placementAllowance;
 
         public int AvailableEnergy =>
             zoneManager.GetZoneCount(
@@ -97,11 +110,11 @@ namespace StrikeKings.Core
 
             var requests = new[]
             {
-        new CardTransferRequest(
-            instanceId,
-            CardZone.Hand,
-            CardZone.Energy)
-    };
+                new CardTransferRequest(
+                    instanceId,
+                    CardZone.Hand,
+                    CardZone.Energy)
+            };
 
             return zoneManager.TryTransferCards(
                 requests,
@@ -116,13 +129,26 @@ namespace StrikeKings.Core
                     nameof(allowance));
             }
 
-            PlacementAllowance = allowance;
+            placementAllowance = allowance;
+        }
+
+        internal void SetTurnPlacementAllowanceEvaluator(
+            Func<int?> evaluator)
+        {
+            turnPlacementAllowanceEvaluator =
+                evaluator ??
+                throw new ArgumentNullException(
+                    nameof(evaluator));
         }
 
         internal void OnOwnerTurnStarted()
         {
             EnergyPlacedThisTurn = 0;
-            PlacementAllowance = BasePlacementAllowance;
+
+            placementAllowance =
+                BasePlacementAllowance;
+
+            turnPlacementAllowanceEvaluator = null;
         }
     }
 }

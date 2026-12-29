@@ -113,16 +113,21 @@ namespace StrikeKings.Core
         }
 
         private bool CompleteAttackPhase(
-            int playerId,
-            AttackPhaseCompletionReason reason)
+       int playerId,
+       AttackPhaseCompletionReason reason)
         {
             if (!CanCompleteAttackPhaseCore(playerId))
                 return false;
 
-            if (!Match.TryAdvancePhase(MatchPhase.Cleanup))
+            if (!TryEnterCleanupPhaseWithEffects(
+                playerId))
+            {
                 return false;
+            }
 
-            LastAttackCompletionTurnNumber = Match.TurnNumber;
+            LastAttackCompletionTurnNumber =
+                Match.TurnNumber;
+
             LastAttackCompletionReason = reason;
 
             return true;

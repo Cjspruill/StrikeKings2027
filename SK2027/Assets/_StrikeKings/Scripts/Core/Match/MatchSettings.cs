@@ -16,6 +16,11 @@ namespace StrikeKings.Core
 
         public CardDatabase CardDatabase { get; }
 
+        public EffectDefinitionCatalog EffectDefinitionCatalog
+        {
+            get;
+        }
+
         public FighterData PlayerOneFighter { get; }
 
         public FighterData PlayerTwoFighter { get; }
@@ -36,8 +41,9 @@ namespace StrikeKings.Core
             CardDatabase cardDatabase,
             FighterData playerOneFighter,
             FighterData playerTwoFighter,
-            float reactionClaimDurationSeconds =
-                DefaultReactionClaimDurationSeconds)
+           float reactionClaimDurationSeconds =
+    DefaultReactionClaimDurationSeconds,
+EffectDefinitionCatalog effectDefinitionCatalog = null)
         {
             ValidateMode(mode);
 
@@ -85,6 +91,8 @@ namespace StrikeKings.Core
 
             ReactionClaimDurationSeconds =
                 reactionClaimDurationSeconds;
+
+            EffectDefinitionCatalog = effectDefinitionCatalog;
         }
 
         private static void ValidateMode(

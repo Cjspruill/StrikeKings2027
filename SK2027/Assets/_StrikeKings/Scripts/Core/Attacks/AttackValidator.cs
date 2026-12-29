@@ -101,6 +101,15 @@ namespace StrikeKings.Core
                     AttackValidationOutcome.UnresolvedAttackCards);
             }
 
+            if (ModifierResolver.PreventsNewAttackTargeting(
+    defender.Effects,
+    Match.TurnNumber,
+    Match.RoundNumber))
+            {
+                return Finish(
+                    AttackValidationOutcome.TargetProtectedByIntimidate);
+            }
+
             return Finish(AttackValidationOutcome.Valid);
         }
 

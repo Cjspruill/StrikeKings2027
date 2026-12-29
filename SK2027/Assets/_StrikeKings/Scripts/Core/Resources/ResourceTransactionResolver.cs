@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace StrikeKings.Core
 {
-    public sealed class ResourceTransactionResolver
+    public sealed partial class ResourceTransactionResolver
     {
         private readonly FighterAbilityResolver abilityResolver;
         private readonly EnergySystem energy;

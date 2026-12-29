@@ -134,7 +134,7 @@ namespace StrikeKings.Core
         }
 
         internal bool TryCompleteEnergyPhase(
-            int playerId)
+       int playerId)
         {
             if (!CanProcessEnergyPlacementPhase(
                 playerId))
@@ -142,8 +142,8 @@ namespace StrikeKings.Core
                 return false;
             }
 
-            return Match.TryAdvancePhase(
-                MatchPhase.Attack);
+            return TryEnterAttackPhaseWithEffects(
+                playerId);
         }
 
         private bool CanProcessEnergyPlacementPhase(

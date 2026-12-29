@@ -9,6 +9,7 @@ namespace StrikeKings.Core
         NowOrNeverCost = 4,
         Damage = 5,
         Recovery = 6,
-        DeckExhaustion = 7
+        DeckExhaustion = 7,
+        EffectEnergyDiscard = 8
     }
 }

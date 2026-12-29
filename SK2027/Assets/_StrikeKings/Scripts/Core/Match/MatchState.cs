@@ -455,8 +455,22 @@ namespace StrikeKings.Core
         }
 
         private void SealTerminalState(
-            MatchStatus terminalStatus)
+     MatchStatus terminalStatus)
         {
+            if (TurnNumber > 0 &&
+                RoundNumber > 0)
+            {
+                var expiration =
+                    new EffectExpirationContext(
+                        EffectExpirationBoundary.MatchEnd,
+                        TurnNumber,
+                        RoundNumber);
+
+                PlayerOne.Effects.ExpireAtBoundary(expiration);
+
+                PlayerTwo.Effects.ExpireAtBoundary(expiration);
+            }
+
             ActivePlayer = null;
             CurrentPhase = MatchPhase.None;
             IsResolving = false;

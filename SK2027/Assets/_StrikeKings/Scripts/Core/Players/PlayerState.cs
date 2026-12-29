@@ -15,6 +15,8 @@ namespace StrikeKings.Core
 
         public FighterAbilityResolver AbilityResolver { get; }
 
+        public EffectController Effects { get; }
+
         public EnergySystem Energy { get; }
 
         public DurabilitySystem Durability { get; }
@@ -69,7 +71,6 @@ namespace StrikeKings.Core
         {
         }
 
-
         public PlayerState(
             int playerId,
             FighterData fighterDefinition,
@@ -111,6 +112,9 @@ namespace StrikeKings.Core
                 new FighterAbilityResolver(
                     AbilityController);
 
+            Effects =
+                new EffectController(playerId);
+
             Energy = new EnergySystem(
                 playerId,
                 ZoneManager);
@@ -132,8 +136,7 @@ namespace StrikeKings.Core
                 random);
 
             CardOperations =
-    new PlayerCardOperationResolver(this);
-
+                new PlayerCardOperationResolver(this);
         }
 
         public int GetZoneCount(CardZone zone)
@@ -157,6 +160,8 @@ namespace StrikeKings.Core
                 return;
 
             isDisposed = true;
+
+            Effects.Dispose();
 
             Cards.Dispose();
         }

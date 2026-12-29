@@ -38,6 +38,8 @@ namespace StrikeKings.Core
         CardNotCommitted = 27,
         InsufficientAttemptEnergy = 28,
 
-        AttackAlreadyCommitted = 29
+        AttackAlreadyCommitted = 29,
+
+        TargetProtectedByIntimidate = 30
     }
 }

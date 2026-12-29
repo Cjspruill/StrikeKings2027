@@ -18,7 +18,9 @@ namespace StrikeKings.Core
         WrongCardOwner,
         InvalidCardType,
         CardNotInHand,
-        InsufficientEnergy
+        InsufficientEnergy,
+
+        TargetProtectedByIntimidate
     }
 
     public readonly struct NowOrNeverValidationResult
