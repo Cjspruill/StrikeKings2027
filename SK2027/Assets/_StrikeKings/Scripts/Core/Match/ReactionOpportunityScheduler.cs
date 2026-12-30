@@ -87,6 +87,7 @@ namespace StrikeKings.Core
 
         internal bool TryObserveTimestamp(double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsValidTimestamp(nowSeconds) || controller.IsDisposed ||
                 (controller.RequiresScheduledReactions &&
                  (!controller.IsOwnedReactionScheduler(this) ||
@@ -161,6 +162,7 @@ namespace StrikeKings.Core
         // retains the finalization of an already committed Special.
         internal bool TryDrainTerminalWindow()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!controller.RequiresScheduledReactions ||
                 !controller.IsOwnedReactionScheduler(this) ||
                 !controller.Match.IsTerminal ||
@@ -399,3 +401,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

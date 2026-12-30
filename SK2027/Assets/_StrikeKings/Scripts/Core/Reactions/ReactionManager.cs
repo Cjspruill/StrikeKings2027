@@ -5,8 +5,10 @@ namespace StrikeKings.Core
 {
     internal sealed partial class ReactionManager
     {
-        private static readonly IReadOnlyList<ReactionChoice>
-            NoChoices = Array.Empty<ReactionChoice>();
+        // Array.Empty already supplies a shared immutable zero-length array.
+        // No class-owned static field or lifecycle cleanup is needed.
+        private static IReadOnlyList<ReactionChoice> NoChoices =>
+            Array.Empty<ReactionChoice>();
 
         private readonly MatchController controller;
 
@@ -37,6 +39,8 @@ namespace StrikeKings.Core
 
         public ReactionWindowCloseReason? CurrentCloseReason =>
             activeWindow?.CloseReason;
+
+        internal bool? CurrentWasClaimed => activeWindow?.WasClaimed;
 
         public double? RemainingClaimSeconds =>
             activeWindow?.RemainingClaimSeconds;
@@ -73,6 +77,7 @@ namespace StrikeKings.Core
             ReactionOpportunityContext context,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return ReactionOpenOutcome.InvalidContext;
             // A strict match can only open through its own
             // scheduler's immediate context-specific permit.
             if (!controller.TryAuthorizeReactionOpening(this, context))
@@ -127,6 +132,10 @@ namespace StrikeKings.Core
 
             nextWindowId++;
 
+            window.OnGameplayStateCommitted += PublishReactionWindowState;
+            window.OnDecisionPauseChanged += PublishDecisionPauseChanged;
+            PublishReactionWindowState(window, GameplayEventType.ReactionWindowOffered);
+
             return ReactionOpenOutcome.Opened;
         }
 
@@ -135,6 +144,7 @@ namespace StrikeKings.Core
             int playerId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesWindow(expectedWindowId) ||
                 !IsValidTimestamp(nowSeconds) ||
                 !ownership.IsReactionOwner(
@@ -164,6 +174,7 @@ namespace StrikeKings.Core
             int expectedWindowId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesWindow(expectedWindowId) ||
                 !IsValidTimestamp(nowSeconds) ||
                 activeWindow.IsClosed ||
@@ -192,6 +203,7 @@ namespace StrikeKings.Core
             int playerId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesWindow(expectedWindowId) ||
                 !IsValidTimestamp(nowSeconds) ||
                 !ownership.CanClaimReaction(
@@ -268,6 +280,7 @@ namespace StrikeKings.Core
             int playerId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesWindow(expectedWindowId) ||
                 !IsValidTimestamp(nowSeconds) ||
                 !ownership.CanDeclineReaction(
@@ -288,6 +301,7 @@ namespace StrikeKings.Core
         internal bool TryCancel(
             int expectedWindowId)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             // Strict cancellation is restricted to invalid contexts
             // and the terminal lifecycle. Players use TryDecline.
             return !controller.RequiresScheduledReactions &&
@@ -301,6 +315,7 @@ namespace StrikeKings.Core
             out ReactionClosure closure)
         {
             closure = null;
+            if (GameplayObserverMutationGuard.IsActive) return false;
 
             if (!controller.TryAuthorizeReactionClosure(this, expectedWindowId) ||
                 isProcessingSelection ||
@@ -331,6 +346,8 @@ namespace StrikeKings.Core
                 ownership = new DecisionOwnershipManager(Match);
             }
 
+            activeWindow.OnGameplayStateCommitted -= PublishReactionWindowState;
+            activeWindow.OnDecisionPauseChanged -= PublishDecisionPauseChanged;
             activeWindow = null;
             activeContext = null;
             originalOffers = NoChoices;

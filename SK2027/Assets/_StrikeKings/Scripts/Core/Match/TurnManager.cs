@@ -41,6 +41,7 @@ namespace StrikeKings.Core
 
         internal bool TryInitializeCurrentTurn()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!Match.IsActive ||
                 Match.IsResolving ||
                 Match.CurrentPhase != MatchPhase.BeginDraw ||
@@ -129,6 +130,7 @@ namespace StrikeKings.Core
 
         internal bool TryAdvanceTurn()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!Match.IsActive ||
                 Match.IsResolving ||
                 Match.CurrentPhase != MatchPhase.End ||

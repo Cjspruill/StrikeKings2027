@@ -62,9 +62,10 @@ namespace StrikeKings.Core
 
                 try
                 {
-                    resolution = ResolveFinisherDefinition(
-      attack,
-      definition);
+                    resolution = Match.GetPlayer(attack.DefenderId).Effects
+                        .WithGameplaySourceCard(
+                            attack.Context.Card,
+                            () => ResolveFinisherDefinition(attack, definition));
                 }
                 catch
                 {

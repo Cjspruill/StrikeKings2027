@@ -99,13 +99,17 @@ namespace StrikeKings.Core
                             throw new InvalidOperationException(
                                 "Unable to record the validated attack attempt.");
                         }
-                    });
+                    },
+                    GameplayEventType.CardDiscarded);
 
             if (!transferred)
             {
                 return Finish(
                     AttackAttemptFinalizationOutcome.TransferRejected);
             }
+
+            Match.ZoneManager.ReportGameplayCard(
+                GameplayEventType.CardResolved, context.Card);
 
             int? closedChainId =
                 previousChainId.HasValue &&

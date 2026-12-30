@@ -151,6 +151,7 @@ namespace StrikeKings.Core
             AttackContactType contactType,
             bool isLinkedAttempt)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!CanRecordAttempt(
      cardInstanceId,
      contactType,
@@ -198,6 +199,7 @@ namespace StrikeKings.Core
 
         internal bool TryEndChain()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsActive || !HasActiveChain)
                 return false;
 
@@ -208,6 +210,7 @@ namespace StrikeKings.Core
 
         internal bool TryInterrupt()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsActive)
                 return false;
 

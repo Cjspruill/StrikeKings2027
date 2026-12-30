@@ -105,6 +105,7 @@ namespace StrikeKings.Core
 
         internal bool TryPlaceEnergy(int instanceId)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!CanPlaceEnergy(instanceId))
                 return false;
 
@@ -118,11 +119,13 @@ namespace StrikeKings.Core
 
             return zoneManager.TryTransferCards(
                 requests,
-                () => EnergyPlacedThisTurn++);
+                () => EnergyPlacedThisTurn++,
+                GameplayEventType.CardPlayed);
         }
 
         internal void SetPlacementAllowance(int allowance)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (allowance < 0)
             {
                 throw new ArgumentOutOfRangeException(
@@ -135,6 +138,7 @@ namespace StrikeKings.Core
         internal void SetTurnPlacementAllowanceEvaluator(
             Func<int?> evaluator)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             turnPlacementAllowanceEvaluator =
                 evaluator ??
                 throw new ArgumentNullException(
@@ -143,6 +147,7 @@ namespace StrikeKings.Core
 
         internal void OnOwnerTurnStarted()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             EnergyPlacedThisTurn = 0;
 
             placementAllowance =

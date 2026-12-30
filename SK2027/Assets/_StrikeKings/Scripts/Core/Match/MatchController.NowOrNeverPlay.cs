@@ -77,7 +77,7 @@ namespace StrikeKings.Core
                     MatchCommandOutcome.InvalidContext);
             }
 
-            if (isExecutingCommand)
+            if (IsExecutingCommand)
             {
                 return Reject(
                     MatchCommandOutcome.CommandInProgress);
@@ -211,3 +211,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

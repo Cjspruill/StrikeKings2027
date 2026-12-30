@@ -170,7 +170,7 @@ namespace StrikeKings.Core
             }
 
             return zoneManager.TryTransferCards(
-                requests);
+                requests, GameplayEventType.CardDiscarded);
         }
 
         internal IReadOnlyList<CardTransferRequest>

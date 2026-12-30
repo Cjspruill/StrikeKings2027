@@ -13,6 +13,7 @@ namespace StrikeKings.Core
 
         internal void AttachParticipantCommandProcessor(CommandProcessor candidate)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (candidate == null)
                 throw new ArgumentNullException(nameof(candidate));
 
@@ -82,3 +83,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

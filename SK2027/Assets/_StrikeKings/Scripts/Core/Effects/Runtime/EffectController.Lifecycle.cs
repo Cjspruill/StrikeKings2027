@@ -7,12 +7,23 @@ namespace StrikeKings.Core
             int affectedPlayerId,
             int turnNumber)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!OwnsActiveEffect(expectedInstance))
                 return false;
 
-            return expectedInstance.TryBindLifetimeTurn(
+            if (!expectedInstance.TryBindLifetimeTurn(
                 affectedPlayerId,
-                turnNumber);
+                turnNumber))
+                return false;
+
+            // Binding the affected turn activates these ongoing restrictions.
+            // Legal-action evaluation itself must not produce history.
+            if (expectedInstance.Finisher == FinisherType.Drained ||
+                expectedInstance.Finisher == FinisherType.Paralyzed ||
+                expectedInstance.Finisher == FinisherType.Confused)
+                RecordGameplayEffectTrigger(expectedInstance);
+
+            return true;
         }
 
         internal bool TryBindCurrentAttack(
@@ -22,6 +33,7 @@ namespace StrikeKings.Core
             int sequenceId,
             int attemptIndex)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!OwnsActiveEffect(expectedInstance))
                 return false;
 
@@ -40,6 +52,7 @@ namespace StrikeKings.Core
             int sequenceId,
             int chainId)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!OwnsActiveEffect(expectedInstance))
                 return false;
 
@@ -54,15 +67,21 @@ namespace StrikeKings.Core
         internal bool TryConsumeSingleUse(
             EffectInstance expectedInstance)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!OwnsActiveEffect(expectedInstance))
                 return false;
 
-            return expectedInstance.TryConsumeSingleUse();
+            if (!expectedInstance.TryConsumeSingleUse())
+                return false;
+
+            PublishConsumedGameplayEffect(expectedInstance);
+            return true;
         }
 
         internal EffectExpirationResult ExpireAtBoundary(
             EffectExpirationContext context)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!context.IsValid)
             {
                 return new EffectExpirationResult(context);
@@ -83,13 +102,13 @@ namespace StrikeKings.Core
             EffectInstance expiredFinisher = null;
 
             if (expireSpecial &&
-                TryRemoveEffect(special))
+                RemoveGameplayEffect(special, GameplayEventType.EffectExpired))
             {
                 expiredSpecial = special;
             }
 
             if (expireFinisher &&
-                TryRemoveEffect(finisher))
+                RemoveGameplayEffect(finisher, GameplayEventType.EffectExpired))
             {
                 expiredFinisher = finisher;
             }
@@ -118,10 +137,15 @@ namespace StrikeKings.Core
         internal bool TryConsumeDefenseUse(
     EffectInstance expectedInstance)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!OwnsActiveEffect(expectedInstance))
                 return false;
 
-            return expectedInstance.TryConsumeDefenseUse();
+            if (!expectedInstance.TryConsumeDefenseUse())
+                return false;
+
+            PublishConsumedGameplayEffect(expectedInstance);
+            return true;
         }
     }
 }

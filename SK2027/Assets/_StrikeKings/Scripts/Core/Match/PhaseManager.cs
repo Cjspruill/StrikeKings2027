@@ -51,6 +51,7 @@ namespace StrikeKings.Core
             int playerId,
             MatchPhase expectedPhase)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsCurrentPhase(expectedPhase))
                 return false;
 

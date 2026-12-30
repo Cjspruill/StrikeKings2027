@@ -7,6 +7,9 @@ namespace StrikeKings.Core
         private readonly NowOrNeverCommitmentResolver
             commitments;
 
+        // Only finalized, recorded evidence is exposed to match history.
+        internal event Action<NowOrNeverFinalization> OnGameplayAttemptFinalized;
+
         public MatchState Match =>
             commitments.Match;
 
@@ -120,7 +123,8 @@ namespace StrikeKings.Core
                     zones.TryTransferCard(
                         commitment.CardInstanceId,
                         zone,
-                        CardZone.DiscardPile);
+                        CardZone.DiscardPile,
+                        GameplayEventType.CardDiscarded);
             }
             catch
             {
@@ -210,6 +214,14 @@ namespace StrikeKings.Core
 
             Match.RecordNowOrNeverFinalization(
     finalization);
+
+            if (finalization.WasExecuted)
+            {
+                Match.ZoneManager.ReportGameplayCard(
+                    GameplayEventType.CardResolved, commitment.Card);
+            }
+
+            OnGameplayAttemptFinalized?.Invoke(finalization);
 
             return new NowOrNeverFinalizationResult(
                 finalization.WasExecuted

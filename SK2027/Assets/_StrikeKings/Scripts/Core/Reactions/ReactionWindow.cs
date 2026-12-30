@@ -5,8 +5,10 @@ namespace StrikeKings.Core
 {
     internal sealed class ReactionWindow
     {
-        private static readonly IReadOnlyList<ReactionChoice>
-            NoChoices = Array.Empty<ReactionChoice>();
+        // Array.Empty already supplies a shared immutable zero-length array.
+        // No class-owned static field or lifecycle cleanup is needed.
+        private static IReadOnlyList<ReactionChoice> NoChoices =>
+            Array.Empty<ReactionChoice>();
 
         private IReadOnlyList<ReactionChoice>
             eligibleChoices;
@@ -14,6 +16,11 @@ namespace StrikeKings.Core
         private bool continuationUsed;
 
         private readonly ReactionTimer timer;
+
+        // Trusted notification after an actual state transition. Standalone
+        // windows have no match-owned publisher attached.
+        internal event Action<ReactionWindow, GameplayEventType> OnGameplayStateCommitted;
+        internal event Action<ReactionWindow, bool> OnDecisionPauseChanged;
 
         public int WindowId { get; }
 
@@ -42,6 +49,8 @@ namespace StrikeKings.Core
             get;
             private set;
         }
+
+        internal bool WasClaimed => timer.State == ReactionTimerState.Claimed;
 
         public double RemainingClaimSeconds =>
             timer.RemainingSeconds;
@@ -130,6 +139,7 @@ namespace StrikeKings.Core
             int playerId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesAuthorization(
                     expectedWindowId,
                     playerId) ||
@@ -149,6 +159,7 @@ namespace StrikeKings.Core
             int expectedWindowId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (WindowId != expectedWindowId ||
                 State != ReactionWindowState.Available ||
                 !timer.TryAdvanceTo(nowSeconds))
@@ -166,6 +177,7 @@ namespace StrikeKings.Core
             int playerId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesAuthorization(
                     expectedWindowId,
                     playerId) ||
@@ -183,6 +195,8 @@ namespace StrikeKings.Core
             }
 
             State = ReactionWindowState.Claimed;
+            OnDecisionPauseChanged?.Invoke(this, true);
+            OnGameplayStateCommitted?.Invoke(this, GameplayEventType.ReactionWindowClaimed);
 
             return true;
         }
@@ -192,6 +206,7 @@ namespace StrikeKings.Core
             int playerId,
             ReactionChoice choice)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesAuthorization(
                     expectedWindowId,
                     playerId) ||
@@ -204,6 +219,7 @@ namespace StrikeKings.Core
             SelectedChoice = choice;
 
             State = ReactionWindowState.Resolving;
+            OnDecisionPauseChanged?.Invoke(this, false);
 
             return true;
         }
@@ -212,6 +228,7 @@ namespace StrikeKings.Core
             int expectedWindowId,
             ReactionChoice expectedChoice)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesSelectedChoice(
                     expectedWindowId,
                     expectedChoice))
@@ -222,6 +239,7 @@ namespace StrikeKings.Core
             SelectedChoice = null;
 
             State = ReactionWindowState.Claimed;
+            OnDecisionPauseChanged?.Invoke(this, true);
 
             return true;
         }
@@ -230,6 +248,7 @@ namespace StrikeKings.Core
             int expectedWindowId,
             ReactionChoice expectedChoice)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesSelectedChoice(
                     expectedWindowId,
                     expectedChoice))
@@ -251,6 +270,7 @@ namespace StrikeKings.Core
             ReactionChoice expectedChoice,
             IEnumerable<ReactionChoice> nextChoices)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (continuationUsed ||
                 !MatchesSelectedChoice(
                     expectedWindowId,
@@ -285,6 +305,7 @@ namespace StrikeKings.Core
             continuationUsed = true;
             SelectedChoice = null;
             State = ReactionWindowState.Claimed;
+            OnDecisionPauseChanged?.Invoke(this, true);
 
             // Do not start, advance, cancel or replace timer.
             return true;
@@ -295,6 +316,7 @@ namespace StrikeKings.Core
             int playerId,
             double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!MatchesAuthorization(
                     expectedWindowId,
                     playerId))
@@ -325,6 +347,7 @@ namespace StrikeKings.Core
 
         internal bool TryCancel(int expectedWindowId)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (WindowId != expectedWindowId ||
                 IsClosed ||
                 State == ReactionWindowState.Resolving)
@@ -395,7 +418,24 @@ namespace StrikeKings.Core
 
             CloseReason = reason;
 
+            bool wasPaused = State == ReactionWindowState.Claimed;
             State = ReactionWindowState.Closed;
+            if (wasPaused) OnDecisionPauseChanged?.Invoke(this, false);
+
+            // Resolved is per committed selection (including Greg's first
+            // selection), not a separate window event.
+            switch (reason)
+            {
+                case ReactionWindowCloseReason.Declined:
+                    OnGameplayStateCommitted?.Invoke(this, GameplayEventType.ReactionWindowDeclined);
+                    break;
+                case ReactionWindowCloseReason.Expired:
+                    OnGameplayStateCommitted?.Invoke(this, GameplayEventType.ReactionWindowTimedOut);
+                    break;
+                case ReactionWindowCloseReason.Cancelled:
+                    OnGameplayStateCommitted?.Invoke(this, GameplayEventType.ReactionWindowCanceled);
+                    break;
+            }
         }
 
         private static IReadOnlyList<ReactionChoice>

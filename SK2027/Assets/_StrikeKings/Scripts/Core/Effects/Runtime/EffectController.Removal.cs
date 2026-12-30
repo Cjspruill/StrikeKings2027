@@ -7,6 +7,7 @@ namespace StrikeKings.Core
             int sourcePlayerId,
             EffectData definition)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!CanCommitImmediateEffect(
                 activationId,
                 sourcePlayerId,
@@ -32,6 +33,8 @@ namespace StrikeKings.Core
                 TryRemoveEffect(previous);
             }
 
+            PublishImmediateGameplayEffect(activationId, sourcePlayerId, definition);
+
             return replacesActiveEffect
                 ? EffectSlotChangeOutcome.Replaced
                 : EffectSlotChangeOutcome.Applied;
@@ -39,6 +42,14 @@ namespace StrikeKings.Core
 
         internal bool TryRemoveEffect(
             EffectInstance expectedInstance)
+        {
+            GameplayObserverMutationGuard.ThrowIfActive();
+            return RemoveGameplayEffect(expectedInstance, GameplayEventType.EffectRemoved);
+        }
+
+        private bool RemoveGameplayEffect(
+            EffectInstance expectedInstance,
+            GameplayEventType eventType)
         {
             if (IsDisposed ||
      expectedInstance == null ||
@@ -75,7 +86,11 @@ namespace StrikeKings.Core
                     return false;
             }
 
-            expectedInstance.TryExpire();
+            bool expired = expectedInstance.TryExpire();
+
+            if (expired)
+                PublishStoredGameplayEffect(eventType, expectedInstance);
+            ForgetGameplayEffect(expectedInstance);
 
             return true;
         }

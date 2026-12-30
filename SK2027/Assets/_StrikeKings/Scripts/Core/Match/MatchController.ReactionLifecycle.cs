@@ -14,6 +14,7 @@ namespace StrikeKings.Core
             ReactionManager manager,
             ReactionOpportunityContext context)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             return !RequiresScheduledReactions ||
                    (ReferenceEquals(reactionManager, manager) &&
                     reactionScheduling != null &&
@@ -23,6 +24,7 @@ namespace StrikeKings.Core
         internal bool TryAuthorizeReactionClosure(
             ReactionManager manager, int windowId)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             return !RequiresScheduledReactions ||
                    (ReferenceEquals(reactionManager, manager) &&
                     reactionScheduling != null &&
@@ -39,6 +41,7 @@ namespace StrikeKings.Core
         internal bool TryObserveReactionTime(
             ReactionManager manager, double nowSeconds)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             return !RequiresScheduledReactions ||
                    (IsAuthorizedReactionManager(manager) &&
                     !IsExecutingCommand && !IsInitializingMatch &&
@@ -89,6 +92,12 @@ namespace StrikeKings.Core
             if (!reactionScheduling.TryDrainTerminalWindow())
                 throw new InvalidOperationException(
                     "Unable to release the terminal reaction window.");
+
+            // Fatal Specials may seal the match inside selection. Only
+            // publish after their deferred terminal closure is consumed.
+            // Normal sealing notifies this method before the phase-exit
+            // observer runs; the publication gate handles either order.
+            TryPublishCommittedTerminalGameplayEvent();
         }
 
         private bool HasInFlightReactionSelection =>
@@ -97,3 +106,4 @@ namespace StrikeKings.Core
              reactionManager.HasUnfinalizedPendingCommitment);
     }
 }
+

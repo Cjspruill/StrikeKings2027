@@ -58,6 +58,7 @@ namespace StrikeKings.Core
 
         internal void MarkStartingHandInitialized()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             IsStartingHandInitialized = true;
         }
 
@@ -169,6 +170,7 @@ namespace StrikeKings.Core
 
         public void Dispose()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (isDisposed)
                 return;
 

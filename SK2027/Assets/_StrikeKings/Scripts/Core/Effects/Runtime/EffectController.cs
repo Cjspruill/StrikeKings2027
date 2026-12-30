@@ -54,6 +54,7 @@ namespace StrikeKings.Core
         internal EffectSlotChangeOutcome TryApplyEffect(
             EffectInstance instance)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!CanApplyEffect(instance))
             {
                 return EffectSlotChangeOutcome.Rejected;
@@ -100,6 +101,27 @@ namespace StrikeKings.Core
 
                     break;
             }
+
+            // Refresh retires the old instance without treating it as an
+            // explicit removal. A different replacement removes the old effect.
+            if (previous != null)
+            {
+                if (outcome == EffectSlotChangeOutcome.Replaced)
+                    PublishStoredGameplayEffect(GameplayEventType.EffectRemoved, previous);
+                ForgetGameplayEffect(previous);
+            }
+
+            RememberGameplayEffect(instance);
+            PublishStoredGameplayEffect(
+                outcome == EffectSlotChangeOutcome.Refreshed
+                    ? GameplayEventType.EffectRefreshed
+                    : GameplayEventType.EffectApplied,
+                instance);
+
+            // Intimidate establishes its round-targeting restriction immediately.
+            // Count the committed lock activation once, not every targeting query.
+            if (instance.Special == SpecialType.Intimidate)
+                RecordGameplayEffectTrigger(instance);
 
             return outcome;
         }

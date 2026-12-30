@@ -43,6 +43,7 @@ namespace StrikeKings.Core
 
         internal bool TryClaimCompletion()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (CompletionClaimed)
                 return false;
 

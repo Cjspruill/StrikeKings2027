@@ -123,6 +123,7 @@ namespace StrikeKings.Core
 
         internal void Shuffle()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             ThrowIfDisposed();
 
             Synchronize();
@@ -141,6 +142,45 @@ namespace StrikeKings.Core
 
             return new List<CardInstance>(
                 orderedCards).AsReadOnly();
+        }
+
+        // Narrow Editor-only initialization hook. It cannot stack a
+        // running deck, operate on a different match, or publish transfers.
+        internal bool TryPrioritizeDevelopmentOpeningCards(MatchController controller,
+            IReadOnlyList<string> requested)
+        {
+#if UNITY_EDITOR
+            if (GameplayObserverMutationGuard.IsActive || isDisposed ||
+                zoneManager.IsPublishingChanges || controller == null ||
+                controller.IsDisposed || !controller.IsInitializingMatch ||
+                controller.Status != MatchStatus.Initializing ||
+                controller.DevelopmentScenarioId == null ||
+                (!ReferenceEquals(controller.PlayerOne.Cards.Deck, this) &&
+                 !ReferenceEquals(controller.PlayerTwo.Cards.Deck, this)) ||
+                !ReferenceEquals(controller.ZoneManager, zoneManager) ||
+                Count != StrikeKingsDeckManifest.RequiredDeckSize || requested == null)
+                return false;
+            if (requested.Count == 0) return true;
+            if (requested.Count != StartingHandInitializer.StartingHandSize) return false;
+
+            Synchronize();
+            var remaining = new List<CardInstance>(orderedCards);
+            var prefix = new List<CardInstance>(requested.Count);
+            foreach (var id in requested)
+            {
+                int index = remaining.FindIndex(card => string.Equals(card.CardId, id, StringComparison.Ordinal));
+                if (index < 0) return false;
+                prefix.Add(remaining[index]);
+                remaining.RemoveAt(index);
+            }
+            // The order changes only after the full requested hand is valid.
+            orderedCards.Clear();
+            orderedCards.AddRange(prefix);
+            orderedCards.AddRange(remaining);
+            return true;
+#else
+            return false;
+#endif
         }
 
         internal bool TryPeekTopCard(
@@ -230,7 +270,7 @@ namespace StrikeKings.Core
             }
 
             bool committed =
-                zoneManager.TryTransferCards(requests);
+                zoneManager.TryTransferCards(requests, GameplayEventType.CardDrawn);
 
             if (!committed)
             {
@@ -256,6 +296,7 @@ namespace StrikeKings.Core
 
         public void Dispose()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (isDisposed)
                 return;
 

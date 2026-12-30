@@ -122,7 +122,8 @@ namespace StrikeKings.Core
                 bool transferred =
                     Match.ZoneManager.TryTransferCards(
                         requests,
-                        FinalizeSequenceState);
+                        FinalizeSequenceState,
+                        GameplayEventType.CardDiscarded);
 
                 if (!transferred)
                 {

@@ -18,7 +18,7 @@ namespace StrikeKings.Core
         private (int Turn, int Round, MatchPhase Phase, int Owner,
             int? Window, ReactionWindowState? WindowState, bool Resolving)? issuedStamp;
 
-        internal Guid MatchId { get; }
+        internal Guid MatchId => controller.MatchId;
         internal bool IsProcessing => isProcessing;
 
         internal bool BelongsTo(MatchController candidate) =>
@@ -33,7 +33,6 @@ namespace StrikeKings.Core
                 throw new InvalidOperationException(
                     "Participant commands require a live reaction-aware match controller.");
 
-            MatchId = Guid.NewGuid();
             legalActions = new LegalActionProvider(controller, MatchId);
             controller.AttachParticipantCommandProcessor(this);
         }
@@ -99,7 +98,7 @@ namespace StrikeKings.Core
                 new LegalActionSet(requestingPlayerId, default(GameCommandContext),
                     Array.Empty<GameCommand>());
 
-            if (isProcessing)
+            if (isProcessing || GameplayObserverMutationGuard.IsActive)
                 return Empty();
 
             SynchronizeIssuedDecision();

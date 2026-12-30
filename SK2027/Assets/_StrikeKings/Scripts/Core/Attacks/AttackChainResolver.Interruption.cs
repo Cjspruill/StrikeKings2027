@@ -5,6 +5,8 @@ namespace StrikeKings.Core
         internal AttackChainInterruptionResult TryInterruptSequence(
             AttackChainResolutionSession session)
         {
+            if (GameplayObserverMutationGuard.IsActive)
+                return new AttackChainInterruptionResult(AttackChainInterruptionOutcome.InvalidState);
             if (!IsOwnedSession(session))
             {
                 return new AttackChainInterruptionResult(

@@ -49,6 +49,7 @@ namespace StrikeKings.Core
         internal bool TryClaimFinisherActivation(
             AttackResult attack)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (State !=
                     AttackChainResolutionState
                         .AwaitingFinalization ||
@@ -87,6 +88,7 @@ namespace StrikeKings.Core
             AttackResult attack,
             FinisherEffectResolutionResult resolution)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (attack == null)
             {
                 throw new ArgumentNullException(

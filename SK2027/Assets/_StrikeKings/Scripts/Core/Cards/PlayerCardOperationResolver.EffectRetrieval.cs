@@ -105,7 +105,7 @@ namespace StrikeKings.Core
                 }
 
                 if (!player.ZoneManager.TryTransferCards(
-                    requests))
+                    requests, GameplayEventType.CardRetrieved))
                 {
                     return Finish(
                         PlayerCardOperationOutcome

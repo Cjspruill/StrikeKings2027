@@ -6,6 +6,9 @@ namespace StrikeKings.Core
     {
         private bool isCommittingSpecial;
 
+        internal event Action<SpecialCardCommitment>
+            OnAdditionalSpecialAllowanceCommitted;
+
         public bool IsCommittingSpecial =>
             isCommittingSpecial;
 
@@ -204,7 +207,8 @@ namespace StrikeKings.Core
                             ActiveCommitment = commitment;
 
                             committed = true;
-                        });
+                        },
+                        GameplayEventType.CardPlayed);
 
                 if (!transferred)
                 {
@@ -224,6 +228,16 @@ namespace StrikeKings.Core
                         SpecialCardCommitmentOutcome
                             .TransferRejected);
                 }
+
+                // Greg's ordinary first Special does not use the bonus.
+                // A committed second Special consumes the extra allowance
+                // even if its effect later fails.
+                if (Allowances.TryGetAllowance(validation.PlayerId,
+                        out int allowance, out int committedUses) &&
+                    allowance > 1 && committedUses > 1 &&
+                    Match.GetPlayer(validation.PlayerId).Fighter.AbilityType ==
+                        FighterAbilityType.AdditionalSpecialAllowance)
+                    OnAdditionalSpecialAllowanceCommitted?.Invoke(commitment);
 
                 return Finish(
                     SpecialCardCommitmentOutcome.Committed,

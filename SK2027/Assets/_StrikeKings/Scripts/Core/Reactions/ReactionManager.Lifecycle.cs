@@ -58,6 +58,8 @@ namespace StrikeKings.Core
                         return false;
                 }
 
+                RecordResolvedGameplayReaction(finalization);
+
                 if (!completedSpecials.Contains(finalization))
                     completedSpecials.Add(finalization);
 
@@ -73,3 +75,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

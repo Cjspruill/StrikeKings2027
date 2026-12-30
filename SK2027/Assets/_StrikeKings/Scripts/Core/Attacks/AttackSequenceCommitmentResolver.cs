@@ -88,7 +88,8 @@ namespace StrikeKings.Core
 
                 committed = Match.ZoneManager.TryTransferCards(
                     requests,
-                    () => Match.RecordAttackCommitment(attackerId));
+                    () => Match.RecordAttackCommitment(attackerId),
+                    GameplayEventType.CardPlayed);
 
                 if (!committed)
                 {

@@ -106,6 +106,30 @@ namespace StrikeKings.Core
             CompleteTerminalReactionLifecycle();
 
             isDisposed = true;
+            ClearDevelopmentOpeningEvidenceObserver();
+            decisionPauseObservers = null;
+            gameplayEvents.ClearObservers();
+
+            NowOrNeverCommitments.OnGameplayAttemptCommitted -= PublishNowOrNeverAttemptCommitted;
+            NowOrNeverFinalizations.OnGameplayAttemptFinalized -= PublishNowOrNeverAttemptFinalized;
+            publishedNowOrNeverAttempt = null;
+
+            PlayerOne.CardOperations.OnFighterAbilityCommitted -= PublishCommittedCardAbility;
+            PlayerTwo.CardOperations.OnFighterAbilityCommitted -= PublishCommittedCardAbility;
+            SpecialCards.OnAdditionalSpecialAllowanceCommitted -= PublishCommittedAdditionalSpecial;
+
+            PlayerOne.Effects.OnGameplayEffectCommitted -= PublishCommittedEffect;
+            PlayerTwo.Effects.OnGameplayEffectCommitted -= PublishCommittedEffect;
+
+            AttackChains.OnSequenceDeclared -= PublishAttackSequenceDeclared;
+            AttackChains.OnAttemptStarted -= PublishAttackAttemptStarted;
+            AttackChains.OnContactResolved -= PublishAttackContactResolved;
+            AttackChains.OnSequenceClosed -= PublishAttackSequenceClosed;
+
+            ZoneManager.OnGameplayCardCommitted -= PublishCommittedCardEvent;
+            ZoneManager.OnGameplayDeckRefreshed -= PublishCommittedDeckRefresh;
+            PlayerOne.ResourceResolver.OnResourceTransactionCommitted -= PublishCommittedResourceTransaction;
+            PlayerTwo.ResourceResolver.OnResourceTransactionCommitted -= PublishCommittedResourceTransaction;
 
             ClearPendingOutcomeEvidence();
 

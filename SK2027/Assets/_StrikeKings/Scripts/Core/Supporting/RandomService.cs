@@ -26,10 +26,10 @@ namespace StrikeKings.Core
             OpeningPlayerIndex = seedSource.Next(0, 2);
 
             playerOneDeckRandom =
-                new Random(seedSource.Next());
+                new GuardedDeckRandom(seedSource.Next());
 
             playerTwoDeckRandom =
-                new Random(seedSource.Next());
+                new GuardedDeckRandom(seedSource.Next());
 
             // Independent additional random streams.
             gameplayRandom =
@@ -45,6 +45,7 @@ namespace StrikeKings.Core
         internal Random GetDeckRandom(
             int participantIndex)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             return participantIndex switch
             {
                 0 => playerOneDeckRandom,
@@ -90,6 +91,7 @@ namespace StrikeKings.Core
             int minInclusive,
             int maxExclusive)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (maxExclusive <= minInclusive)
             {
                 throw new ArgumentOutOfRangeException(
@@ -100,6 +102,61 @@ namespace StrikeKings.Core
             return stream.Next(
                 minInclusive,
                 maxExclusive);
+        }
+        // Keep the original seeded Random as the implementation. The
+        // wrapper only protects its exposed, cacheable handle.
+        private sealed class GuardedDeckRandom : Random
+        {
+            private readonly Random inner;
+
+            internal GuardedDeckRandom(int seed) : base(0)
+            {
+                inner = new Random(seed);
+            }
+
+            public override int Next()
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                return inner.Next();
+            }
+
+            public override int Next(int maxValue)
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                return inner.Next(maxValue);
+            }
+
+            public override int Next(int minValue, int maxValue)
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                return inner.Next(minValue, maxValue);
+            }
+
+            public override double NextDouble()
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                return inner.NextDouble();
+            }
+
+            public override void NextBytes(byte[] buffer)
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                inner.NextBytes(buffer);
+            }
+
+#if NET_STANDARD_2_1 || NETSTANDARD2_1
+            public override void NextBytes(Span<byte> buffer)
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                inner.NextBytes(buffer);
+            }
+#endif
+
+            protected override double Sample()
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                return inner.NextDouble();
+            }
         }
     }
 }

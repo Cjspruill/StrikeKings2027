@@ -134,11 +134,18 @@ namespace StrikeKings.Core
                         resourceResult);
                 }
 
-                return new DeckRefreshResult(
+                var result = new DeckRefreshResult(
                     evaluation,
                     DeckRefreshOutcome.Refreshed,
                     resourceResult,
                     recycledCardCount);
+
+                // A penalty-only empty refresh can report Refreshed in the
+                // existing resolver even when no card was recycled. It is
+                // not a DeckRefreshed analytics event (payload requires > 0).
+                if (result.RecycledCardCount > 0)
+                    ZoneManager.ReportGameplayDeckRefresh(OwnerId, result);
+                return result;
             }
             finally
             {

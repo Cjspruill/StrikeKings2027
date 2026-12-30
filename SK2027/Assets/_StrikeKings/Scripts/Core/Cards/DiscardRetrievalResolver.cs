@@ -115,7 +115,8 @@ namespace StrikeKings.Core
                     ZoneManager.TryTransferCard(
                         instanceId,
                         CardZone.DiscardPile,
-                        CardZone.Hand);
+                        CardZone.Hand,
+                        GameplayEventType.CardRetrieved);
 
                 if (!committed)
                     return false;

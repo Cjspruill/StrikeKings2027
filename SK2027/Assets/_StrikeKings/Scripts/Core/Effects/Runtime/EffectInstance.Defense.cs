@@ -40,6 +40,7 @@ namespace StrikeKings.Core
 
         internal bool TryConsumeDefenseUse()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!HasRemainingDefenseUse)
                 return false;
 

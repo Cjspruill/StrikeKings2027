@@ -60,6 +60,7 @@ namespace StrikeKings.Core
 
         internal int ApplyDamage(int amount)
         {
+            if (GameplayObserverMutationGuard.IsActive) return 0;
             ValidateAmount(amount);
 
             if (!IsActive || amount == 0)
@@ -81,6 +82,7 @@ namespace StrikeKings.Core
 
         internal int RestoreDurability(int amount)
         {
+            if (GameplayObserverMutationGuard.IsActive) return 0;
             ValidateAmount(amount);
 
             if (!IsActive || amount == 0)
@@ -98,6 +100,7 @@ namespace StrikeKings.Core
         internal bool TryPreventDefeat(
             int resultingDurability)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (resultingDurability <= 0 ||
                 resultingDurability > MaxDurability)
             {
@@ -117,6 +120,7 @@ namespace StrikeKings.Core
 
         internal bool TryFinalizeDefeat()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsDefeatPending)
                 return false;
 

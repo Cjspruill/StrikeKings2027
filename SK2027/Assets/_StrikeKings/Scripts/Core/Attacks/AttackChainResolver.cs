@@ -9,6 +9,12 @@ namespace StrikeKings.Core
         private readonly AttackAttemptFinalizationResolver finalization;
         private readonly AttackSequenceCleanupResolver cleanup;
 
+        // Trusted match-owned telemetry observes only successful resolver transitions.
+        internal event Action<AttackChainResolutionSession> OnSequenceDeclared;
+        internal event Action<AttackAttemptExecution> OnAttemptStarted;
+        internal event Action<AttackResult> OnContactResolved;
+        internal event Action<AttackChainResolutionSession> OnSequenceClosed;
+
         public MatchState Match => preparation.Match;
 
         public AttackChainResolutionSession ActiveSession
@@ -48,6 +54,11 @@ namespace StrikeKings.Core
             AttackSequenceCommitmentResult commitment,
             out AttackChainResolutionSession session)
         {
+            if (GameplayObserverMutationGuard.IsActive)
+            {
+                session = null;
+                return false;
+            }
             session = null;
 
             if (!commitment.Success ||
@@ -87,6 +98,7 @@ namespace StrikeKings.Core
             session = new AttackChainResolutionSession(chain);
 
             ActiveSession = session;
+            OnSequenceDeclared?.Invoke(session);
 
             return true;
         }
@@ -99,6 +111,8 @@ namespace StrikeKings.Core
             bool burnOutActive = false,
             bool stunnedActive = false)
         {
+            if (GameplayObserverMutationGuard.IsActive)
+                return new AttackChainBeginAttemptResult(AttackChainBeginOutcome.InvalidState);
             if (!IsOwnedSession(session))
             {
                 return new AttackChainBeginAttemptResult(
@@ -151,6 +165,8 @@ namespace StrikeKings.Core
 
                 session.State =
                     AttackChainResolutionState.AwaitingContact;
+
+                OnAttemptStarted?.Invoke(started.Execution);
 
                 return new AttackChainBeginAttemptResult(
                     AttackChainBeginOutcome.AwaitingContact,

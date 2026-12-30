@@ -14,7 +14,7 @@ namespace StrikeKings.Core
                 return MatchCommandOutcome.InvalidContext;
             }
 
-            if (isExecutingCommand ||
+            if (IsExecutingCommand ||
                 Attacks.IsDeclaringSequence ||
                 Attacks.IsExecutingAttemptOperation)
             {
@@ -120,15 +120,6 @@ namespace StrikeKings.Core
                     session.SequenceResult,
                     resourceVictory,
                     phaseCompletion);
-
-                return new AttackResolutionCommandResult<T>(
-                    outcome,
-                    stateBefore,
-                    session.State,
-                    Match.IsResolving,
-                    result,
-                    session.SequenceResult,
-                    resourceVictory);
             }
             finally
             {
@@ -271,3 +262,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

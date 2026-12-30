@@ -6,6 +6,9 @@ namespace StrikeKings.Core
     {
         private readonly NowOrNeverValidator validator;
 
+        // Notify only after atomic card transfer and attack commitment.
+        internal event Action<NowOrNeverCommitment> OnGameplayAttemptCommitted;
+
         public MatchState Match => validator.Match;
 
         public NowOrNeverCommitment ActiveCommitment
@@ -88,7 +91,8 @@ namespace StrikeKings.Core
                         AttackCommitmentKind.NowOrNever);
 
                     ActiveCommitment = commitment;
-                });
+                },
+                GameplayEventType.CardPlayed);
 
             if (!transferred)
             {
@@ -96,6 +100,8 @@ namespace StrikeKings.Core
                     NowOrNeverCommitmentOutcome.TransferRejected,
                     validation);
             }
+
+            OnGameplayAttemptCommitted?.Invoke(commitment);
 
             return new NowOrNeverCommitmentResult(
                 NowOrNeverCommitmentOutcome.Committed,

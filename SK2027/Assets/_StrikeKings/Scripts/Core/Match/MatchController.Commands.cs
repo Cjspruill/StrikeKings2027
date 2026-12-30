@@ -5,7 +5,7 @@ namespace StrikeKings.Core
         private bool isExecutingCommand;
 
         public bool IsExecutingCommand =>
-            isExecutingCommand;
+            isExecutingCommand || GameplayObserverMutationGuard.IsActive;
 
         private MatchCommandOutcome? GetCommandBlockReason()
         {
@@ -16,7 +16,7 @@ namespace StrikeKings.Core
                 return MatchCommandOutcome.InvalidContext;
             }
 
-            if (isExecutingCommand)
+            if (IsExecutingCommand)
             {
                 return MatchCommandOutcome.CommandInProgress;
             }

@@ -4,6 +4,10 @@ namespace StrikeKings.Core
 {
     // P08: approved initial decision parameters, not gameplay modifiers.
     // Hard uses the existing game cap. No profile changes P05 legality.
+    // The three default profiles are process-lifetime immutable values.
+    // Preserve their identity and avoid requiring Unity lifecycle attributes
+    // in the engine-independent rules layer.
+#pragma warning disable UAL0010, UAL0013
     internal sealed class AIDifficultyProfile
     {
         internal AIDifficulty Difficulty { get; }
@@ -53,6 +57,8 @@ namespace StrikeKings.Core
         private static readonly AIDifficultyProfile Hard = new AIDifficultyProfile(
             AIDifficulty.Hard, AttackSequenceSelection.MaximumCardCount, 3, 100, 100, 100, 100);
 
+#pragma warning restore UAL0010, UAL0013
+
         internal static AIDifficultyProfile GetDefault(AIDifficulty difficulty)
         {
             switch (difficulty)
@@ -72,3 +78,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

@@ -10,6 +10,8 @@ namespace StrikeKings.Core
             bool halveDamage = false,
             bool authorizedBiteDown = false)
         {
+            if (GameplayObserverMutationGuard.IsActive)
+                return new AttackChainContactResult(AttackChainContactOutcome.InvalidState);
             if (!IsOwnedSession(session))
             {
                 return new AttackChainContactResult(
@@ -62,6 +64,8 @@ namespace StrikeKings.Core
 
                 session.State =
                     AttackChainResolutionState.AwaitingFinalization;
+
+                OnContactResolved?.Invoke(resolved.Result);
 
                 return new AttackChainContactResult(
                     AttackChainContactOutcome.AwaitingFinalization,
@@ -157,6 +161,8 @@ namespace StrikeKings.Core
             session.State = session.Chain.IsCompleted
                 ? AttackChainResolutionState.Completed
                 : AttackChainResolutionState.Interrupted;
+
+            OnSequenceClosed?.Invoke(session);
 
             return cleaned;
         }

@@ -349,7 +349,7 @@ namespace StrikeKings.Core
             }
 
             return energy.ZoneManager
-                .TryTransferCards(requests);
+                .TryTransferCards(requests, GameplayEventType.CardDiscarded);
         }
 
         private ResourceTransactionResult Execute(
@@ -362,7 +362,7 @@ namespace StrikeKings.Core
             int durabilityBefore =
                 durability.CurrentDurability;
 
-            if (isResolving || !durability.IsActive)
+            if (GameplayObserverMutationGuard.IsActive || isResolving || !durability.IsActive)
             {
                 return CreateResult(
                     false,

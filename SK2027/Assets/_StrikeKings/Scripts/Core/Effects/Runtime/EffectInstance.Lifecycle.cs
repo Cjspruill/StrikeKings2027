@@ -68,6 +68,7 @@ namespace StrikeKings.Core
             int affectedPlayerId,
             int turnNumber)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!IsActive ||
                 affectedPlayerId != OwnerId ||
                 BoundTurnNumber.HasValue ||
@@ -111,6 +112,7 @@ namespace StrikeKings.Core
     int sequenceId,
     int attemptIndex)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!IsActive ||
                 !IsAttackBoundDefense ||
                 defenderId != OwnerId ||
@@ -136,6 +138,7 @@ namespace StrikeKings.Core
             int sequenceId,
             int chainId)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!IsActive ||
                 Lifetime !=
                     EffectLifetime.ProtectedChainOrRoundEnd ||
@@ -174,6 +177,7 @@ namespace StrikeKings.Core
 
         internal bool TryConsumeSingleUse()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (!HasRemainingSingleUse ||
                 !BoundTurnNumber.HasValue)
             {
@@ -194,6 +198,7 @@ namespace StrikeKings.Core
 
         internal bool TryExpire()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (IsExpired)
                 return false;
 

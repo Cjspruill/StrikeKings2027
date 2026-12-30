@@ -4,6 +4,11 @@ namespace StrikeKings.Core
 {
     public sealed partial class MatchState
     {
+        // Optional, controller-owned instrumentation. Standalone MatchState
+        // instances retain their original behavior and have no event history.
+        private readonly Action<MatchPhase, int, int, PlayerState>
+            onCommittedTransition;
+
         public MatchSettings Settings { get; }
 
         public PlayerState PlayerOne { get; }
@@ -110,6 +115,15 @@ namespace StrikeKings.Core
             MatchSettings settings,
             PlayerState playerOne,
             PlayerState playerTwo)
+            : this(settings, playerOne, playerTwo, null)
+        {
+        }
+
+        internal MatchState(
+            MatchSettings settings,
+            PlayerState playerOne,
+            PlayerState playerTwo,
+            Action<MatchPhase, int, int, PlayerState> onCommittedTransition)
         {
             if (settings == null)
             {
@@ -142,6 +156,8 @@ namespace StrikeKings.Core
                     "Match participants must share a card zone manager.",
                     nameof(playerTwo));
             }
+
+            this.onCommittedTransition = onCommittedTransition;
 
             Settings = settings;
             PlayerOne = playerOne;
@@ -212,6 +228,7 @@ namespace StrikeKings.Core
 
         internal bool TryBeginInitialization()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (Status != MatchStatus.NotStarted)
                 return false;
 
@@ -225,6 +242,7 @@ namespace StrikeKings.Core
 
         internal bool TryActivate(int openingPlayerId)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (Status != MatchStatus.Initializing)
                 return false;
 
@@ -253,6 +271,8 @@ namespace StrikeKings.Core
             CurrentPhase = MatchPhase.BeginDraw;
             Status = MatchStatus.Active;
 
+            onCommittedTransition?.Invoke(MatchPhase.None, 0, 0, null);
+
             return true;
         }
 
@@ -263,6 +283,7 @@ namespace StrikeKings.Core
         internal bool TryAdvancePhase(
             MatchPhase nextPhase)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!CanProgress())
                 return false;
 
@@ -286,7 +307,11 @@ namespace StrikeKings.Core
             if (!validTransition)
                 return false;
 
+            MatchPhase previousPhase = CurrentPhase;
             CurrentPhase = nextPhase;
+
+            onCommittedTransition?.Invoke(
+                previousPhase, TurnNumber, RoundNumber, ActivePlayer);
 
             return true;
         }
@@ -300,6 +325,7 @@ namespace StrikeKings.Core
             int nextTurnNumber,
             int nextRoundNumber)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!CanProgress())
                 return false;
 
@@ -344,12 +370,19 @@ namespace StrikeKings.Core
             if (nextRoundNumber != expectedRoundNumber)
                 return false;
 
+            int previousTurn = TurnNumber;
+            int previousRound = RoundNumber;
+            PlayerState previousPlayer = ActivePlayer;
+
             ActivePlayer = nextPlayer;
 
             TurnNumber = nextTurnNumber;
             RoundNumber = nextRoundNumber;
 
             CurrentPhase = MatchPhase.BeginDraw;
+
+            onCommittedTransition?.Invoke(
+                MatchPhase.End, previousTurn, previousRound, previousPlayer);
 
             return true;
         }
@@ -360,6 +393,7 @@ namespace StrikeKings.Core
 
         internal bool TryBeginResolution()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!CanProgress())
                 return false;
 
@@ -370,6 +404,7 @@ namespace StrikeKings.Core
 
         internal bool TryEndResolution()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsActive || !IsResolving)
                 return false;
 
@@ -386,6 +421,7 @@ namespace StrikeKings.Core
             int winnerId,
             VictoryReason reason)
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (!IsActive || IsResolving)
                 return false;
 
@@ -437,6 +473,7 @@ namespace StrikeKings.Core
 
         internal bool TryAbortMatch()
         {
+            if (GameplayObserverMutationGuard.IsActive) return false;
             if (IsResolving)
                 return false;
 
@@ -475,12 +512,21 @@ namespace StrikeKings.Core
                 PlayerTwo.Effects.ExpireAtBoundary(expiration);
             }
 
+            MatchPhase previousPhase = CurrentPhase;
+            PlayerState previousPlayer = ActivePlayer;
+
             ActivePlayer = null;
             CurrentPhase = MatchPhase.None;
             IsResolving = false;
 
             Status = terminalStatus;
             NotifyReactionMatchTerminated();
+
+            // Include initialization aborts (0/0, None -> None). The
+            // observer distinguishes a terminal lifecycle from activation
+            // and emits a phase exit only when there was an active phase.
+            onCommittedTransition?.Invoke(
+                previousPhase, TurnNumber, RoundNumber, previousPlayer);
         }
 
         #endregion
@@ -555,6 +601,7 @@ namespace StrikeKings.Core
     AttackCommitmentKind kind =
         AttackCommitmentKind.OrdinarySequence)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (kind != AttackCommitmentKind.OrdinarySequence &&
     kind != AttackCommitmentKind.NowOrNever)
             {
@@ -575,6 +622,7 @@ namespace StrikeKings.Core
         internal void RecordNowOrNeverFinalization(
     NowOrNeverFinalization finalization)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (finalization == null ||
                 !IsActive ||
                 IsResolving ||

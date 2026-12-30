@@ -9,6 +9,7 @@ namespace StrikeKings.Core
 
         internal void Dispose()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (isDisposed)
                 return;
 
@@ -21,6 +22,8 @@ namespace StrikeKings.Core
             finisherEffect = null;
 
             acceptedInstanceIds.Clear();
+            gameplayEffectPayloads.Clear();
+            gameplaySourceCard = null;
         }
     }
 }

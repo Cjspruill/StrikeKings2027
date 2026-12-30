@@ -63,7 +63,13 @@ namespace StrikeKings.Core
         // No new release MatchMode, no input router, no automatic readiness
         // bypass, and no on-screen hand presentation.
         internal static MatchDecisionHost CreateDevelopmentBatch(MatchController controller)
-            => new MatchDecisionHost(controller, null, true);
+        {
+#if UNITY_EDITOR
+            return new MatchDecisionHost(controller, null, true);
+#else
+            throw new PlatformNotSupportedException("Automated playtests are available only in the Unity Editor.");
+#endif
+        }
 
         private MatchDecisionHost(MatchController controller, LocalInputRouter router,
             bool developmentBatch)
@@ -84,6 +90,9 @@ namespace StrikeKings.Core
                 secondAI = new AIPlayerController(controller.PlayerTwo.PlayerId, processor.MatchId, profile);
                 return;
             }
+
+            if (controller.DevelopmentScenarioId != null || controller.IsDevelopmentComposition)
+                throw new ArgumentException("Development compositions require the development host.", nameof(controller));
 
             this.router = router ?? throw new ArgumentNullException(nameof(router));
             if (router.MatchId != processor.MatchId || router.Scheme != controller.Settings.InputScheme ||
@@ -173,3 +182,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

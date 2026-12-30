@@ -5,6 +5,8 @@ namespace StrikeKings.Core
         internal AttackChainFinalizationResult TryFinalizeCurrentAttempt(
             AttackChainResolutionSession session)
         {
+            if (GameplayObserverMutationGuard.IsActive)
+                return new AttackChainFinalizationResult(AttackChainFinalizationOutcome.InvalidState);
             if (!IsOwnedSession(session))
             {
                 return new AttackChainFinalizationResult(

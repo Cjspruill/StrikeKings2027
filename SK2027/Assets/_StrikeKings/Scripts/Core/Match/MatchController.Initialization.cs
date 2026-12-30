@@ -46,7 +46,7 @@ namespace StrikeKings.Core
                     MatchInitializationOutcome.InvalidContext);
             }
 
-            if (isInitializingMatch)
+            if (isInitializingMatch || GameplayObserverMutationGuard.IsActive)
             {
                 return Finish(
                     MatchInitializationOutcome.InitializationInProgress);
@@ -133,6 +133,11 @@ namespace StrikeKings.Core
                         MatchInitializationOutcome.InitializationInterrupted);
                 }
 
+                if (!TryApplyDevelopmentOpeningHands())
+                {
+                    return Abort(MatchInitializationOutcome.StartingHandInitializationFailed);
+                }
+
                 playerOneHand =
                     handInitializer.Initialize(PlayerOne);
 
@@ -165,6 +170,8 @@ namespace StrikeKings.Core
                         MatchInitializationOutcome.InitializationInterrupted);
                 }
 
+                NotifyDevelopmentOpeningEvidence(playerOneHand, playerTwoHand);
+
                 int openingPlayerId =
                     ResolveOpeningPlayerId();
 
@@ -189,6 +196,7 @@ namespace StrikeKings.Core
             }
             finally
             {
+                ClearDevelopmentOpeningEvidenceObserver();
                 isInitializingMatch = false;
             }
         }

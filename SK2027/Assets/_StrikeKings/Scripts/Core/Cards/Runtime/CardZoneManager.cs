@@ -24,6 +24,14 @@ namespace StrikeKings.Core
         public event Action<IReadOnlyList<CardZoneChange>>
             OnTransactionCommitted;
 
+        // Only explicitly tagged, committed gameplay operations are observed.
+        // Raw transfers/registrations remain silent for analytics.
+        internal event Action<GameplayEventType, CardInstance>
+            OnGameplayCardCommitted;
+
+        internal event Action<int, DeckRefreshResult>
+            OnGameplayDeckRefreshed;
+
         internal bool IsPublishingChanges =>
     isPublishing;
 
@@ -31,6 +39,7 @@ namespace StrikeKings.Core
             CardInstance card,
             CardZone initialZone)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (isPublishing)
             {
                 throw new InvalidOperationException(
@@ -152,7 +161,34 @@ namespace StrikeKings.Core
             IReadOnlyList<CardTransferRequest> requests,
             Action beforeNotification)
         {
-            if (isPublishing)
+            return TryTransferCards(requests, beforeNotification, null);
+        }
+
+        internal bool TryTransferCard(
+            int instanceId,
+            CardZone expectedSource,
+            CardZone destination,
+            GameplayEventType eventType)
+        {
+            return TryTransferCards(new[]
+            {
+                new CardTransferRequest(instanceId, expectedSource, destination)
+            }, null, eventType);
+        }
+
+        internal bool TryTransferCards(
+            IReadOnlyList<CardTransferRequest> requests,
+            GameplayEventType eventType)
+        {
+            return TryTransferCards(requests, null, eventType);
+        }
+
+        internal bool TryTransferCards(
+            IReadOnlyList<CardTransferRequest> requests,
+            Action beforeNotification,
+            GameplayEventType? eventType)
+        {
+            if (GameplayObserverMutationGuard.IsActive || isPublishing)
                 return false;
 
             if (!TryValidateTransaction(
@@ -175,7 +211,55 @@ namespace StrikeKings.Core
 
             PublishChanges(changes.AsReadOnly());
 
+            if (eventType.HasValue)
+            {
+                foreach (CardZoneChange change in changes)
+                    ReportGameplayCard(eventType.Value, change.Card);
+            }
+
             return true;
+        }
+
+        // Resolution is reported separately from disposal: a failed or
+        // interrupted commitment can be discarded without resolving.
+        internal void ReportGameplayCard(
+            GameplayEventType eventType, CardInstance card)
+        {
+            var handlers = OnGameplayCardCommitted;
+            if (handlers == null)
+                return;
+
+            foreach (Delegate subscriber in handlers.GetInvocationList())
+            {
+                try
+                {
+                    ((Action<GameplayEventType, CardInstance>)subscriber)(
+                        eventType, card);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogException(exception);
+                }
+            }
+        }
+
+        internal void ReportGameplayDeckRefresh(int ownerId, DeckRefreshResult result)
+        {
+            var handlers = OnGameplayDeckRefreshed;
+            if (handlers == null)
+                return;
+
+            foreach (Delegate subscriber in handlers.GetInvocationList())
+            {
+                try
+                {
+                    ((Action<int, DeckRefreshResult>)subscriber)(ownerId, result);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogException(exception);
+                }
+            }
         }
 
         public bool CanTransferCards(
@@ -427,7 +511,7 @@ namespace StrikeKings.Core
         internal bool TryRegisterCards(
             IReadOnlyList<CardRegistrationRequest> requests)
         {
-            if (isPublishing)
+            if (GameplayObserverMutationGuard.IsActive || isPublishing)
                 return false;
 
             if (!TryValidateRegistration(

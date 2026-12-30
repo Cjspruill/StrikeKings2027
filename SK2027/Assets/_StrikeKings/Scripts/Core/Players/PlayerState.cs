@@ -156,6 +156,7 @@ namespace StrikeKings.Core
 
         public void Dispose()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (isDisposed)
                 return;
 

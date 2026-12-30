@@ -158,6 +158,10 @@ namespace StrikeKings.Core
                     resourceTransaction: transaction);
             }
 
+            // Adrenaline Rush has both recovery and a later one-use damage bonus.
+            if (instance != null)
+                owner.Effects.RecordGameplayEffectTrigger(instance);
+
             return new EffectResolutionResult(
                 EffectResolutionOutcome.Resolved,
                 slotOutcome,

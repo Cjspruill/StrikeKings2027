@@ -121,7 +121,8 @@ namespace StrikeKings.Core
             Match = new MatchState(
                 settings,
                 playerOne,
-                playerTwo);
+                playerTwo,
+                PublishCommittedGameplayTransition);
 
             this.ownsParticipants = ownsParticipants;
 
@@ -203,6 +204,26 @@ namespace StrikeKings.Core
 
             VictoryResolver =
                 new VictoryResolver(Match);
+
+            NowOrNeverCommitments.OnGameplayAttemptCommitted += PublishNowOrNeverAttemptCommitted;
+            NowOrNeverFinalizations.OnGameplayAttemptFinalized += PublishNowOrNeverAttemptFinalized;
+
+            PlayerOne.CardOperations.OnFighterAbilityCommitted += PublishCommittedCardAbility;
+            PlayerTwo.CardOperations.OnFighterAbilityCommitted += PublishCommittedCardAbility;
+            SpecialCards.OnAdditionalSpecialAllowanceCommitted += PublishCommittedAdditionalSpecial;
+
+            PlayerOne.Effects.OnGameplayEffectCommitted += PublishCommittedEffect;
+            PlayerTwo.Effects.OnGameplayEffectCommitted += PublishCommittedEffect;
+
+            AttackChains.OnSequenceDeclared += PublishAttackSequenceDeclared;
+            AttackChains.OnAttemptStarted += PublishAttackAttemptStarted;
+            AttackChains.OnContactResolved += PublishAttackContactResolved;
+            AttackChains.OnSequenceClosed += PublishAttackSequenceClosed;
+
+            ZoneManager.OnGameplayCardCommitted += PublishCommittedCardEvent;
+            ZoneManager.OnGameplayDeckRefreshed += PublishCommittedDeckRefresh;
+            PlayerOne.ResourceResolver.OnResourceTransactionCommitted += PublishCommittedResourceTransaction;
+            PlayerTwo.ResourceResolver.OnResourceTransactionCommitted += PublishCommittedResourceTransaction;
         }
     }
 }

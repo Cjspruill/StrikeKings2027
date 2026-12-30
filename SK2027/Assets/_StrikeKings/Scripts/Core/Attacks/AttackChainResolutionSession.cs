@@ -15,46 +15,81 @@ namespace StrikeKings.Core
         public IReadOnlyList<AttackResult> FinalizedAttacks =>
             finalizedAttackView;
 
+        private AttackAttemptFinalizationResult? lastFinalization;
         public AttackAttemptFinalizationResult? LastFinalization
         {
-            get;
-            internal set;
+            get => lastFinalization;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                lastFinalization = value;
+            }
         }
 
+        private AttackChainResolutionState state;
         public AttackChainResolutionState State
         {
-            get;
-            internal set;
+            get => state;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                state = value;
+            }
         }
 
+        private AttackAttemptPreparationResult? currentPreparation;
         public AttackAttemptPreparationResult? CurrentPreparation
         {
-            get;
-            internal set;
+            get => currentPreparation;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                currentPreparation = value;
+            }
         }
 
+        private AttackAttemptExecution currentExecution;
         public AttackAttemptExecution CurrentExecution
         {
-            get;
-            internal set;
+            get => currentExecution;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                currentExecution = value;
+            }
         }
 
+        private AttackResult currentAttackResult;
         public AttackResult CurrentAttackResult
         {
-            get;
-            internal set;
+            get => currentAttackResult;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                currentAttackResult = value;
+            }
         }
 
+        private AttackSequenceCleanupResult? lastCleanup;
         public AttackSequenceCleanupResult? LastCleanup
         {
-            get;
-            internal set;
+            get => lastCleanup;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                lastCleanup = value;
+            }
         }
 
+        private AttackSequenceResolutionResult sequenceResult;
         public AttackSequenceResolutionResult SequenceResult
         {
-            get;
-            internal set;
+            get => sequenceResult;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                sequenceResult = value;
+            }
         }
 
         public bool IsTerminal =>
@@ -72,14 +107,20 @@ namespace StrikeKings.Core
             finalizedAttackView = finalizedAttacks.AsReadOnly();
         }
 
+        private AttackAttemptResolutionResult? currentResolution;
         public AttackAttemptResolutionResult? CurrentResolution
         {
-            get;
-            internal set;
+            get => currentResolution;
+            internal set
+            {
+                GameplayObserverMutationGuard.ThrowIfActive();
+                currentResolution = value;
+            }
         }
 
         internal void RecordFinalizedAttack(AttackResult attack)
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             if (attack == null)
                 throw new ArgumentNullException(nameof(attack));
 
@@ -101,6 +142,7 @@ namespace StrikeKings.Core
 
         internal void ClearCurrentAttempt()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             CurrentPreparation = null;
             CurrentExecution = null;
             CurrentResolution = null;

@@ -50,7 +50,7 @@ namespace StrikeKings.Core
             int playerId,
             ReactionChoice choice)
         {
-            if (isProcessingSelection ||
+            if (GameplayObserverMutationGuard.IsActive || isProcessingSelection ||
                 (controller.RequiresScheduledReactions &&
                  (controller.IsExecutingCommand ||
                   controller.IsInitializingMatch ||
@@ -136,6 +136,8 @@ namespace StrikeKings.Core
                 pendingCommitment =
                     committed.Commitment;
 
+                RecordSubmittedGameplayReaction(pendingCommitment);
+
                 return new ReactionSelectionResult(
                     ReactionSelectionOutcome.Committed,
                     expectedWindowId,
@@ -170,6 +172,7 @@ namespace StrikeKings.Core
                         activeContext.Session))
                 {
                     pendingCommitment = candidate;
+                    RecordSubmittedGameplayReaction(pendingCommitment);
                 }
                 else
                 {
@@ -220,7 +223,7 @@ namespace StrikeKings.Core
         internal ReactionSelectionResult
             TryCompleteSelection(int expectedWindowId)
         {
-            if (isProcessingSelection ||
+            if (GameplayObserverMutationGuard.IsActive || isProcessingSelection ||
                 (controller.RequiresScheduledReactions &&
                  (controller.IsExecutingCommand ||
                   controller.IsInitializingMatch ||
@@ -315,6 +318,10 @@ namespace StrikeKings.Core
                         finalizationResult:
                             finalizationResult);
                 }
+
+                // The card is finalized at this point even if resource
+                // victory dispatch needs a retry. Publish once before victory.
+                RecordResolvedGameplayReaction(finalization);
 
                 ResourceVictoryCommandResult victory = null;
 
@@ -444,6 +451,7 @@ namespace StrikeKings.Core
             pendingCommitment = null;
             pendingDefinition = null;
             pendingExecution = null;
+            ClearPendingGameplayReaction();
         }
     }
 }

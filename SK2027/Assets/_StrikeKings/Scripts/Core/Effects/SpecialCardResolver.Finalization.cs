@@ -141,7 +141,8 @@ namespace StrikeKings.Core
                                 CardZone.Resolving,
                                 CardZone.DiscardPile)
                         },
-                        commitment.MarkDiscardCompleted);
+                        commitment.MarkDiscardCompleted,
+                        GameplayEventType.CardDiscarded);
             }
             catch
             {
@@ -251,6 +252,12 @@ namespace StrikeKings.Core
             }
 
             commitment.RecordFinalization(finalization);
+
+            if (finalization.WasEffectResolved)
+            {
+                Match.ZoneManager.ReportGameplayCard(
+                    GameplayEventType.CardResolved, commitment.Card);
+            }
 
             return new SpecialCardFinalizationResult(
                 finalization.WasEffectResolved

@@ -84,6 +84,7 @@ namespace StrikeKings.Core
 
         internal void RecordAbilityUse()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             AttackAbilityUses++;
             TurnAbilityUses++;
             RoundAbilityUses++;
@@ -92,21 +93,25 @@ namespace StrikeKings.Core
 
         internal void ResetAttackUsage()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             AttackAbilityUses = 0;
         }
 
         internal void ResetTurnUsage()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             TurnAbilityUses = 0;
         }
 
         internal void ResetRoundUsage()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             RoundAbilityUses = 0;
         }
 
         internal void ResetMatchUsage()
         {
+            GameplayObserverMutationGuard.ThrowIfActive();
             AttackAbilityUses = 0;
             TurnAbilityUses = 0;
             RoundAbilityUses = 0;

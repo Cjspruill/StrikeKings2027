@@ -96,9 +96,10 @@ namespace StrikeKings.Core
                 pendingAuthorizedEffectDefinition = definition;
 
                 EffectResolutionResult resolution =
-                    ResolveCommittedSpecialEffect(
-                        commitment,
-                        definition);
+                    Match.GetPlayer(commitment.PlayerId).Effects
+                        .WithGameplaySourceCard(
+                            commitment.Card,
+                            () => ResolveCommittedSpecialEffect(commitment, definition));
 
                 commitment.RecordEffectResolution(
                     resolution);

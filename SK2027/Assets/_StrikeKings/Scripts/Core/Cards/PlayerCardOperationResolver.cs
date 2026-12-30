@@ -9,6 +9,10 @@ namespace StrikeKings.Core
 
         private readonly PlayerState player;
 
+        // Only committed card operations notify the match-owned observer.
+        internal event Action<PlayerCardOperationResolver, FighterAbilityType,
+            CardInstance, int?> OnFighterAbilityCommitted;
+
         private bool isResolving;
 
         private int lastResolvedTurnNumber = -1;
@@ -40,7 +44,7 @@ namespace StrikeKings.Core
         private PlayerCardOperationOutcome?
             GetOperationBlockReason()
         {
-            if (isResolving)
+            if (GameplayObserverMutationGuard.IsActive || isResolving)
             {
                 return PlayerCardOperationOutcome
                     .OperationInProgress;
@@ -157,6 +161,11 @@ namespace StrikeKings.Core
                 {
                     lastResolvedTurnNumber = turnNumber;
                 }
+
+                if (additionalDrawResolved)
+                    OnFighterAbilityCommitted?.Invoke(this,
+                        FighterAbilityType.AdditionalTurnDraw,
+                        drawResult.DrawnCards[NormalTurnDrawCount], turnNumber);
 
                 PlayerCardOperationOutcome outcome =
                     ConvertDrawOutcome(drawResult);
@@ -360,6 +369,10 @@ namespace StrikeKings.Core
                             .TransactionRejected);
                 }
 
+                OnFighterAbilityCommitted?.Invoke(this,
+                    FighterAbilityType.RetrieveDiscardedEnergy,
+                    retrievedCard, null);
+
                 return Finish(
                     PlayerCardOperationOutcome.Completed,
                     retrievedCard,
@@ -505,7 +518,8 @@ namespace StrikeKings.Core
                     player.ZoneManager.TryTransferCard(
                         instanceId,
                         CardZone.Hand,
-                        CardZone.DiscardPile);
+                        CardZone.DiscardPile,
+                        GameplayEventType.CardDiscarded);
 
                 if (!discarded)
                 {
@@ -685,6 +699,18 @@ namespace StrikeKings.Core
 
                         lastResolvedMandatoryCleanupTurn =
                             turnNumber;
+
+                        // Compare against the ordinary five-card limit under
+                        // the SAME capacity modifiers. A query or temporary
+                        // over-capacity hand does not constitute ability use.
+                        if (player.Fighter.AbilityType ==
+                                FighterAbilityType.IncreasedHandLimit &&
+                            player.HandCount > player.Cards.Hand.CapacityModifiers
+                                .CalculateEffectiveLimit(5))
+                        {
+                            OnFighterAbilityCommitted?.Invoke(this,
+                                FighterAbilityType.IncreasedHandLimit, null, turnNumber);
+                        }
 
                         return Finish(
                             PlayerCardOperationOutcome.Completed,

@@ -117,7 +117,7 @@ namespace StrikeKings.Core
 
                 if (requests.Count > 0 &&
                     !player.ZoneManager.TryTransferCards(
-                        requests))
+                        requests, GameplayEventType.CardDiscarded))
                 {
                     return Reject(
                         PlayerCardOperationOutcome

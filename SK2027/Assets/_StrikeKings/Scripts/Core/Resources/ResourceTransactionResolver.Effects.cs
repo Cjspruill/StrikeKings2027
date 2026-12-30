@@ -87,7 +87,7 @@ namespace StrikeKings.Core
                         return false;
 
                     return energy.ZoneManager
-                        .TryTransferCards(requests);
+                        .TryTransferCards(requests, GameplayEventType.CardDiscarded);
                 });
         }
     }

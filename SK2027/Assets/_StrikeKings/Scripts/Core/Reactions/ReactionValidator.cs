@@ -7,8 +7,10 @@ namespace StrikeKings.Core
     {
         private readonly MatchController controller;
 
-        private static readonly IReadOnlyList<ReactionChoice>
-            NoChoices = Array.Empty<ReactionChoice>();
+        // Array.Empty already supplies a shared immutable zero-length array.
+        // No class-owned static field or lifecycle cleanup is needed.
+        private static IReadOnlyList<ReactionChoice> NoChoices =>
+            Array.Empty<ReactionChoice>();
 
         internal ReactionValidator(
             MatchController controller)
