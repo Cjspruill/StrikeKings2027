@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 624df74b2870552bbbd00f60fc7af0cc, type: 3}
+  m_Name: ReleaseMatchContent
+  m_EditorClassIdentifier: StrikeKings.Core::StrikeKings.Core.ReleaseMatchContent
+  cardDatabase: {fileID: 11400000, guid: 7e7b5da41ae25facb6d0c1850a7cf9bb, type: 2}
+  effectCatalog: {fileID: 11400000, guid: 8f1375f527e95c40b0d599de98a5dfae, type: 2}
+  fighters:
+  - {fileID: 11400000, guid: e09c48cb9808cf7498fa85ce7c3bfd64, type: 2}
+  - {fileID: 11400000, guid: a3de1ee3f019a524ba5a5ef060597e89, type: 2}
+  - {fileID: 11400000, guid: a23cb75968aaeff4ab540a491bd75771, type: 2}
+  - {fileID: 11400000, guid: 3886cda9b2676bd40a1f743598f787c6, type: 2}
+  - {fileID: 11400000, guid: 6530bf5a9bfd4664cbc2e642449777ab, type: 2}
+  - {fileID: 11400000, guid: f49184dc52c0a1c4bb8c98dac9357c76, type: 2}
+  - {fileID: 11400000, guid: 55d872d49fcb8654da59a157b4daa625, type: 2}
+  - {fileID: 11400000, guid: 5fc74124cb26f19488c8bc7a1f39e3c5, type: 2}

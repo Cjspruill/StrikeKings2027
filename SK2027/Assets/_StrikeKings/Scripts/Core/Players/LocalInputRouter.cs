@@ -282,6 +282,10 @@ namespace StrikeKings.Core
                 ClearDecision();
         }
 
+        // Trusted presentation check; does not capture or renew a decision.
+        internal bool IsCurrentDecision(LocalInputDevice source, PlayerDecisionSnapshot view)
+            => TryValidateView(source, view, out _);
+
         private bool TryValidateView(LocalInputDevice source,
             PlayerDecisionSnapshot view, out HumanPlayerController human)
         {
@@ -329,3 +333,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

@@ -84,6 +84,7 @@ namespace StrikeKings.Input
         private bool topologyDirty = true;
         private bool disposed;
         private bool dispatching;
+        private bool pointerUiEnabled;
         private LocalInputDevice source;
         private PlayerDecisionSnapshot view;
         private GameCommand selected;
@@ -129,6 +130,12 @@ namespace StrikeKings.Input
                 throw;
             }
         }
+
+        // Revoked immediately by device changes, even before the next host frame.
+        internal bool IsPresentationCurrent(LocalInputDevice displayedSource, PlayerDecisionSnapshot displayedView)
+            => !disposed && !dispatching && !topologyDirty && AssignmentsCurrent() &&
+               source == displayedSource && ReferenceEquals(view, displayedView) &&
+               HasConnectedDevice(displayedSource) && router.IsCurrentDecision(displayedSource, displayedView);
 
         internal bool HasPendingInput => !disposed && !topologyDirty && AssignmentsCurrent() && pending.HasValue;
 
@@ -289,8 +296,37 @@ namespace StrikeKings.Input
             return false;
         }
 
+        // A pointer UI owns mouse clicks while enabled. Raw keyboard and
+        // gamepad intent bindings remain unchanged.
+        internal void SetPointerUiEnabled(bool enabled)
+        {
+            if (pointerUiEnabled == enabled) return;
+            pointerUiEnabled = enabled;
+            ClearPresentation();
+        }
+
+        internal bool TryQueuePointerIntent(Mouse mouse, LocalInputDevice displayedSource,
+            PlayerDecisionSnapshot displayedView, UnityInputIntent intent)
+        {
+            if (!pointerUiEnabled || mouse == null || displayedSource != LocalInputDevice.KeyboardMouse ||
+                pending.HasValue || !IsPresentationCurrent(displayedSource, displayedView))
+                return false;
+            foreach (var device in devices)
+            {
+                var assignment = device.Assignment;
+                if (ReferenceEquals(assignment.Device, mouse) && assignment.Source == displayedSource &&
+                    assignment.IsConnected)
+                {
+                    pending = intent;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void OnPressed(UnityInputDeviceAssignment assignment, UnityInputIntent intent)
         {
+            if (pointerUiEnabled && assignment.Device is Mouse) return;
             if (disposed || dispatching || topologyDirty || !AssignmentsCurrent() ||
                 pending.HasValue || view == null || assignment.Source != source ||
                 !assignment.IsConnected ||
@@ -336,3 +372,4 @@ namespace StrikeKings.Input
         }
     }
 }
+

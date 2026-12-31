@@ -8,7 +8,10 @@
         "StrikeKings.AI",
         "StrikeKings.Analytics",
         "StrikeKings.Infrastructure",
-        "StrikeKings.Presentation"
+        "StrikeKings.Presentation",
+        "Unity.InputSystem",
+        "Unity.InputSystem.TestFramework",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

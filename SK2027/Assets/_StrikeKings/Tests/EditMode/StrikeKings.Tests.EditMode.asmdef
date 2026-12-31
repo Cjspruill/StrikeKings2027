@@ -9,7 +9,9 @@
         "StrikeKings.Analytics",
         "StrikeKings.Input",
         "Unity.InputSystem",
-        "Unity.InputSystem.TestFramework"
+        "Unity.InputSystem.TestFramework",
+        "StrikeKings.Infrastructure",
+        "StrikeKings.Presentation"
     ],
     "includePlatforms": [
         "Editor"
