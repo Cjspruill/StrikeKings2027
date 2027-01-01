@@ -41,6 +41,16 @@ namespace StrikeKings.Core
 
                 int instanceId = selection.CardInstanceId;
 
+                if (i > 0 && !AttackSequenceSelection.CanFollowTier(
+                        sequence.Selections[i - 1].AssignedTier,
+                        selection.AssignedTier))
+                {
+                    return Finish(
+                        AttackValidationOutcome.DescendingAttackTier,
+                        i,
+                        instanceId);
+                }
+
                 CardInstance card =
                     Match.ZoneManager.GetCard(instanceId);
 

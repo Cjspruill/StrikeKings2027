@@ -18,13 +18,16 @@ namespace StrikeKings.Presentation
         public string WinnerFighterName { get; }
         public string RoundTurnText { get; }
         public string DetailText { get; }
+        public TurnClockDisplay Clock { get; }
 
-        internal PhysicalMatchProgress(PresentationBoardSnapshot board)
+        internal PhysicalMatchProgress(PresentationBoardSnapshot board, TurnClockSnapshot? turnClock = null)
         {
             RoundNumber = board.RoundNumber;
             TurnNumber = board.TurnNumber;
             Status = board.Status;
             Phase = board.Phase;
+            Clock = TurnClockDisplay.Create(board.MatchId, board.TurnNumber, board.Status,
+                TurnClockDisplay.FilterForBoard(board, turnClock));
             if (Status == MatchStatus.Active)
             {
                 ActiveSeatIndex = SeatOf(board, board.ActivePlayerId);
@@ -80,7 +83,7 @@ namespace StrikeKings.Presentation
     }
 
     // Noninteractive screen-space information only. Does not create a
-    // raycaster/EventSystem, read decisions, or calculate the future timer.
+    // raycaster/EventSystem, read decisions, or calculate the turn timer.
     [DisallowMultipleComponent]
     [RequireComponent(typeof(PhysicalEnergyBoardView))]
     [DefaultExecutionOrder(47)]
@@ -93,6 +96,11 @@ namespace StrikeKings.Presentation
         private GameObject canvasObject;
         private Text roundTurn;
         private Text detail;
+        private RectTransform panel;
+        private RectTransform clockPanel;
+        private Text clockTime;
+        private Text clockStatus;
+        private bool? clockVisible;
         private bool focused = true;
 
         public PresentationFrame AppliedFrame => isActiveAndEnabled && focused && renderProgress &&
@@ -138,10 +146,11 @@ namespace StrikeKings.Presentation
 
             if (!ReferenceEquals(applied, frame) || progress == null)
             {
-                var next = new PhysicalMatchProgress(frame.Board);
+                var next = new PhysicalMatchProgress(frame.Board, frame.TurnClock);
                 // Avoid invalidating text meshes/layout for identical captures.
                 if (roundTurn.text != next.RoundTurnText) roundTurn.text = next.RoundTurnText;
                 if (detail.text != next.DetailText) detail.text = next.DetailText;
+                RenderClock(next.Clock);
                 progress = next;
                 applied = frame;
             }
@@ -151,7 +160,8 @@ namespace StrikeKings.Presentation
 
         private bool EnsureCanvas()
         {
-            if (canvasObject != null && roundTurn != null && detail != null) return true;
+            if (canvasObject != null && roundTurn != null && detail != null &&
+                panel != null && clockPanel != null && clockTime != null && clockStatus != null) return true;
             RetireCanvas();
             // Same built-in font as the existing tabletop action controls.
             var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -172,7 +182,7 @@ namespace StrikeKings.Presentation
             group.interactable = false;
             group.blocksRaycasts = false;
 
-            var panel = Rect("Progress panel", canvasObject.transform);
+            panel = Rect("Progress panel", canvasObject.transform);
             panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 1f);
             panel.pivot = new Vector2(0.5f, 1f);
             panel.anchoredPosition = new Vector2(0, -16);
@@ -185,12 +195,63 @@ namespace StrikeKings.Presentation
                 new Vector2(0f, 0.54f), Vector2.one, FontStyle.Normal);
             detail = Label(panel, "Phase and turn owner", font, 24, Color.white,
                 Vector2.zero, new Vector2(1f, 0.54f), FontStyle.Bold);
+
+            clockPanel = Rect("Turn clock", panel);
+            clockPanel.anchorMin = new Vector2(0.72f, 0);
+            clockPanel.anchorMax = Vector2.one;
+            clockPanel.offsetMin = clockPanel.offsetMax = Vector2.zero;
+            var clockBackground = clockPanel.gameObject.AddComponent<Image>();
+            clockBackground.color = new Color(0.10f, 0.15f, 0.21f, 0.98f);
+            clockBackground.raycastTarget = false;
+            clockStatus = Label(clockPanel, "Turn clock status", font, 16, Color.white,
+                new Vector2(0, 0.62f), Vector2.one, FontStyle.Normal);
+            clockTime = Label(clockPanel, "Turn clock time", font, 34, Color.white,
+                Vector2.zero, new Vector2(1, 0.62f), FontStyle.Bold);
+            clockPanel.gameObject.SetActive(false);
+            clockVisible = null;
             canvasObject.SetActive(false);
             // Force the next capture to populate a newly created canvas even
             // if a scene tool destroyed the old visual during the same frame.
             applied = null;
             progress = null;
             return true;
+        }
+
+        private void RenderClock(TurnClockDisplay clock)
+        {
+            bool visible = clock != null;
+            if (clockVisible != visible)
+            {
+                clockVisible = visible;
+                // Preserve the established center placement and two-row
+                // height. Widen only while a live timer is available.
+                panel.sizeDelta = new Vector2(visible ? 720 : 560, 76);
+                float edge = visible ? 0.72f : 1f;
+                roundTurn.rectTransform.anchorMax = new Vector2(edge, 1f);
+                detail.rectTransform.anchorMax = new Vector2(edge, 0.54f);
+                clockPanel.gameObject.SetActive(visible);
+            }
+
+            if (!visible)
+            {
+                if (clockTime.text.Length != 0) clockTime.text = "";
+                if (clockStatus.text.Length != 0) clockStatus.text = "";
+                return;
+            }
+
+            if (clockTime.text != clock.TimeText) clockTime.text = clock.TimeText;
+            if (clockStatus.text != clock.StatusText) clockStatus.text = clock.StatusText;
+            Color tone;
+            switch (clock.Tone)
+            {
+                case TurnClockDisplayTone.Warning: tone = new Color(1f, 0.77f, 0.35f); break;
+                case TurnClockDisplayTone.Critical:
+                case TurnClockDisplayTone.Expired: tone = new Color(1f, 0.40f, 0.37f); break;
+                case TurnClockDisplayTone.Paused: tone = new Color(0.65f, 0.82f, 1f); break;
+                default: tone = Color.white; break;
+            }
+            if (clockTime.color != tone) clockTime.color = tone;
+            if (clockStatus.color != tone) clockStatus.color = tone;
         }
 
         private static RectTransform Rect(string name, Transform parent)
@@ -236,6 +297,8 @@ namespace StrikeKings.Presentation
         {
             if (roundTurn != null) roundTurn.text = "";
             if (detail != null) detail.text = "";
+            if (clockTime != null) clockTime.text = "";
+            if (clockStatus != null) clockStatus.text = "";
             if (canvasObject != null)
             {
                 canvasObject.SetActive(false);
@@ -243,7 +306,9 @@ namespace StrikeKings.Presentation
                 else DestroyImmediate(canvasObject);
             }
             canvasObject = null;
-            roundTurn = detail = null;
+            roundTurn = detail = clockTime = clockStatus = null;
+            panel = clockPanel = null;
+            clockVisible = null;
         }
     }
 }

@@ -169,8 +169,10 @@ public partial class MatchEffectAttackCostIntegrationTests
         ClearEnumerationHand(controller, attacker);
         var sequence = PrepareSequence(controller, attacker, 0, AttackTier.Tier1, AttackTier.Tier2);
         ConfigureEnumerationAttack(controller, sequence.Selections[0].CardInstanceId, AttackTier.Tier1);
-        ConfigureEnumerationAttack(controller, sequence.Selections[1].CardInstanceId, AttackTier.Tier2, 9);
+        ConfigureEnumerationAttack(controller, sequence.Selections[1].CardInstanceId, AttackTier.Tier2, 1);
+        PrepareEnergy(controller, attacker, 1);
         var session = CommitAutomaticTestAttack(controller, sequence);
+        Assert.That(attacker.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
         var processor = controller.ParticipantCommands;
 
         AssertAutomaticTick(processor, 103d, AutomaticResolutionOperation.BeginAttackAttempt);

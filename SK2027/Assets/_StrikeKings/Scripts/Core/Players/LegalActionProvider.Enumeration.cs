@@ -226,6 +226,12 @@ namespace StrikeKings.Core
 
                     foreach (AttackTier tier in AssignableAttackTiers)
                     {
+                        // Prune descending prefixes before constructing commands.
+                        // The live validator independently checks the same rule.
+                        if (prefix.Count > 0 && !AttackSequenceSelection.CanFollowTier(
+                                prefix[prefix.Count - 1].AssignedTier, tier))
+                            continue;
+
                         bool printed = definition.IsEligibleForTier(tier);
 
                         // Substitution can only be the last link, and only
@@ -239,11 +245,10 @@ namespace StrikeKings.Core
 
                         bool legal = AddSequence();
 
-                        // Current declaration legality is prefix-monotonic
-                        // for printed selections: invalid context, card,
-                        // or first-card cost cannot be repaired by appending.
-                        // Do not require links or total energy: subsequent
-                        // attacks are validated at their actual attempts.
+                        // Declaration legality remains prefix-monotonic with
+                        // nonnegative projected individual costs: appending
+                        // cannot repair an over-budget or invalid prefix.
+                        // Live per-attempt payment remains independently checked.
                         if (legal && printed &&
                             prefix.Count < AttackSequenceSelection.MaximumCardCount)
                         {

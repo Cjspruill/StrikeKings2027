@@ -51,7 +51,7 @@ public partial class MatchEffectAttackCostIntegrationTests
     }
 
     [Test]
-    public void AIAttackRanking_HardRejectsExtraCardsThatCannotBeExecuted()
+    public void AIAttackRanking_HardCannotScoreOrSelectOverBudgetSequence()
     {
         using var catalog = new EffectCatalogTestFixture();
         using var controller = StartEnumerationMatch(catalog, difficulty: AIDifficulty.Hard);
@@ -60,24 +60,27 @@ public partial class MatchEffectAttackCostIntegrationTests
         var sequence = PrepareSequence(controller, owner, 0, AttackTier.Tier1, AttackTier.Tier2);
         int first = sequence.Selections[0].CardInstanceId;
         int next = sequence.Selections[1].CardInstanceId;
+        PrepareEnergy(controller, owner, 1);
         int energy = owner.Energy.AvailableEnergy;
-        ConfigureRankingAttack(controller, first, AttackTier.Tier1, 0, 10);
-        ConfigureRankingAttack(controller, next, AttackTier.Tier2, 0, 20, energy + 1);
+        ConfigureRankingAttack(controller, first, AttackTier.Tier1, 0, 10, energy);
+        ConfigureRankingAttack(controller, next, AttackTier.Tier2, 0, 20, energy);
         var processor = controller.ParticipantCommands;
         Assert.That(processor.RefreshDecision(102d), Is.True);
         var snapshot = CaptureParticipantDecision(processor, owner.PlayerId);
         var profile = AIDifficultyProfile.GetDefault(AIDifficulty.Hard);
         var attacks = EnumerationAttacks(snapshot.LegalActions);
-        var single = attacks.Single(x => x.AttackSequence.Count == 1);
-        var pair = attacks.Single(x => x.AttackSequence.Count == 2);
+        Assert.That(attacks.Length, Is.EqualTo(2));
+        Assert.That(attacks.All(x => x.AttackSequence.Count == 1), Is.True);
+        var single = attacks.First();
+        var pair = GameCommand.DeclareAttackSequence(Guid.NewGuid(), owner.PlayerId,
+            snapshot.Context, controller.Match.GetOpponent(owner.PlayerId).PlayerId, sequence);
         var engine = new AIDecisionEngine();
         var ranked = engine.Evaluate(snapshot, profile, new[] { pair, single });
-        Assert.That(ranked.Single(x => x.Command == single).Score.Risk, Is.Zero);
-        Assert.That(ranked.Single(x => x.Command == pair).Score.Risk, Is.EqualTo(30));
+        Assert.That(ranked.Count, Is.EqualTo(1));
+        Assert.That(ranked[0].Command, Is.SameAs(single));
+        Assert.That(ranked[0].Score.Risk, Is.Zero);
         Assert.That(engine.Select(snapshot, profile, new[] { pair, single }), Is.SameAs(single));
-        // A poor candidate is still gameplay-legal: ranking does not change P05.
-        Assert.That(snapshot.LegalActions.Commands.Contains(pair), Is.True);
-        Assert.That(engine.Select(snapshot, profile, new[] { pair }), Is.SameAs(pair));
+        Assert.That(engine.Select(snapshot, profile, new[] { pair }), Is.Null);
         Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(energy));
         Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
     }

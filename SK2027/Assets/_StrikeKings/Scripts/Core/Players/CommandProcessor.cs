@@ -52,7 +52,8 @@ namespace StrikeKings.Core
         internal bool RefreshDecision(double nowSeconds)
         {
             if (isProcessing || IsControllerBusy() || !IsMatchAvailable() ||
-                !ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds))
+                !ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds) ||
+                !TrySampleTurnClock(nowSeconds))
                 return false;
 
             isProcessing = true;
@@ -89,7 +90,8 @@ namespace StrikeKings.Core
             }
             finally
             {
-                isProcessing = false;
+                try { ObserveTurnClockAfterOperation(nowSeconds); }
+                finally { isProcessing = false; }
             }
         }
 
@@ -194,8 +196,14 @@ namespace StrikeKings.Core
             if (!legalActions.IsLegal(command, issuedContext.Value))
                 return Reject(CommandProcessingOutcome.IllegalAction);
 
-            if (!ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds))
+            if (!ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds) ||
+                !TrySampleTurnClock(nowSeconds))
                 return Reject(CommandProcessingOutcome.ClockOrSchedulerRejected);
+
+            // A confirmation at the exact deadline cannot reach dispatch.
+            // Reaction choices keep their independent authority and clock.
+            if (!command.IsReactionCommand && IsTimedOrdinaryDecisionExpired)
+                return Reject(CommandProcessingOutcome.StaleContext);
 
             isProcessing = true;
 
@@ -228,7 +236,8 @@ namespace StrikeKings.Core
             }
             finally
             {
-                isProcessing = false;
+                try { ObserveTurnClockAfterOperation(nowSeconds); }
+                finally { isProcessing = false; }
             }
         }
 
@@ -276,7 +285,8 @@ namespace StrikeKings.Core
                     !controller.IsCurrentScheduledReactionContext(manager))
                     return false;
             }
-            else if ((phase == MatchPhase.Attack &&
+            else if (IsTimedOrdinaryDecisionExpired ||
+                     (phase == MatchPhase.Attack &&
                       controller.Match.HasCommittedAttackThisTurn) ||
                      !manager.CanProcessTurnDecision(owner.Value))
             {

@@ -456,10 +456,12 @@ public partial class MatchEffectAttackCostIntegrationTests
 
         serialized.ApplyModifiedPropertiesWithoutUndo();
 
+        PrepareEnergy(controller, attacker, 1);
         EnterAttackPhase(controller);
 
         var session =
             Declare(controller, sequence);
+        Assert.That(attacker.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
 
         EffectInstance biteDown =
             ArmBiteDown(

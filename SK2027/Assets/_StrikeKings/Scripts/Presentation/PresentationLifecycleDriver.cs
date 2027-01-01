@@ -14,15 +14,20 @@ namespace StrikeKings.Presentation
         public PresentationBoardSnapshot Board { get; }
         public ReleaseSceneEventBatch Events { get; }
         public PresentationEnergyDelta Energy { get; }
+        public TurnClockSnapshot? TurnClock { get; }
         public bool RequiresBoardResync => Events.RequiresBoardResync || Energy.RequiresBoardResync;
 
         internal PresentationFrame(PresentationLifetimeToken generation,
-            PresentationBoardSnapshot board, ReleaseSceneEventBatch events, PresentationEnergyDelta energy)
+            PresentationBoardSnapshot board, ReleaseSceneEventBatch events, PresentationEnergyDelta energy,
+            TurnClockSnapshot? turnClock = null)
         {
             Generation = generation;
             Board = board;
             Events = events;
             Energy = energy;
+            // A historical snapshot from a different match, turn or owner
+            // must never be rendered against the current public board.
+            TurnClock = TurnClockDisplay.FilterForBoard(board, turnClock);
         }
     }
 
@@ -344,7 +349,6 @@ namespace StrikeKings.Presentation
             }
 
             var energy = PresentationEnergyDelta.Compare(newGeneration ? null : frame?.Board, board);
-            frame = new PresentationFrame(lifetime.Current, board, events, energy);
             previousPublicBoard = source;
 
             if (CanPresentGameplay && board.Status == MatchStatus.Active)
@@ -354,6 +358,10 @@ namespace StrikeKings.Presentation
                 if (ownsInput) interaction?.Invalidate();
                 decision = null;
             }
+
+            // Capture after the interaction lifecycle has applied any
+            // genuine pass-control invalidation. Never sample time here.
+            frame = new PresentationFrame(lifetime.Current, board, events, energy, host.CurrentTurnClock);
             return frame;
         }
 

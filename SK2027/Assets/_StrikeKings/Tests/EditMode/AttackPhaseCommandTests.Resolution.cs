@@ -6,9 +6,11 @@ public partial class AttackPhaseCommandTests
 {
     private AttackChainResolutionSession CreateCommittedCommandSequence(
         int attackCount = 1,
-        int energyCount = 1)
+        int energyCount = -1)
     {
         EnterAttack(playerOne);
+        if (energyCount < 0)
+            energyCount = attackCount;
 
         for (int i = 0; i < energyCount; i++)
         {
@@ -415,7 +417,8 @@ public partial class AttackPhaseCommandTests
     {
         var session = CreateCommittedCommandSequence(
             attackCount: 2,
-            energyCount: 1);
+            energyCount: 2);
+        Assert.That(playerOne.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
 
         var first = ResolveCommandAttempt(session, 0);
 

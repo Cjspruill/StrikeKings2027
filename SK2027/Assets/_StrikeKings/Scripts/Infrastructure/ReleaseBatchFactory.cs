@@ -10,6 +10,14 @@ namespace StrikeKings.Infrastructure
     // owns execution, the controller, observer, deterministic clock and cleanup.
     public static class ReleaseBatchFactory
     {
+        // Production diagnostics always use the current rules identity.
+        // Explicit-version plans remain available for test and analysis tools.
+        public static AnalyticsBatchPlan CreateCurrentPlan(ReleaseMatchContent content,
+            IEnumerable<AIDifficulty> difficulties, int repetitionsPerCell, int baseSeed,
+            string gameVersion) => CreatePlan(content, difficulties, repetitionsPerCell,
+                baseSeed, gameVersion, ReleaseRulesIdentity.RulesVersion,
+                ReleaseRulesIdentity.ContentRevision);
+
         public static AnalyticsBatchPlan CreatePlan(ReleaseMatchContent content,
             IEnumerable<AIDifficulty> difficulties, int repetitionsPerCell, int baseSeed,
             string gameVersion, string rulesVersion, string contentRevision)

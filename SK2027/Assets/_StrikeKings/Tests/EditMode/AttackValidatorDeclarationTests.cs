@@ -315,7 +315,7 @@ public class AttackValidatorDeclarationTests
 
     [TestCase(1, 3, 1)]
     [TestCase(0, 3, 0)]
-    public void Validate_AffordableFirstAttack_OnlyEvaluatesInitialCost(
+    public void Validate_AffordableFirstAttack_RejectsUnaffordableSequence(
         int firstCost,
         int secondCost,
         int availableEnergy)
@@ -339,7 +339,11 @@ public class AttackValidatorDeclarationTests
             9,
             sequence);
 
-        Assert.That(result.IsValid, Is.True);
+        Assert.That(result.IsValid, Is.False);
+        Assert.That(result.Outcome, Is.EqualTo(AttackValidationOutcome.InsufficientSequenceEnergy));
+        Assert.That(result.RejectedSelectionIndex, Is.EqualTo(1));
+        Assert.That(result.RejectedCardInstanceId, Is.EqualTo(2));
+        Assert.That(result.SequenceEnergy.Value.RequiredEnergy, Is.EqualTo((long)firstCost + secondCost));
 
         Assert.That(
             result.InitialCost.Value.EffectiveCost,
@@ -348,6 +352,44 @@ public class AttackValidatorDeclarationTests
         Assert.That(
             attacker.Energy.AvailableEnergy,
             Is.EqualTo(availableEnergy));
+    }
+
+    [TestCase(FighterAbilityType.None, 0, 3, 2, 1, 0, 3, true)]
+    [TestCase(FighterAbilityType.None, 0, 3, 2, 2, 0, 4, false)]
+    [TestCase(FighterAbilityType.None, 0, 3, 1, 1, 2, 4, false)]
+    [TestCase(FighterAbilityType.None, -1, 3, 2, 2, 2, 3, true)]
+    [TestCase(FighterAbilityType.IncreasedDamageAndCost, 0, 3, 0, 0, 0, 3, true)]
+    [TestCase(FighterAbilityType.IncreasedDamageAndCost, -1, 3, 2, 1, 0, 3, true)]
+    [TestCase(FighterAbilityType.PreserveEnergyOnMiss, 0, 2, 1, 1, 1, 3, false)]
+    [TestCase(FighterAbilityType.None, -1, 0, 0, 1, 2, 1, false)]
+    public void Validate_WholeSequenceBudgetUsesGuaranteedPerCardCosts(
+        FighterAbilityType ability, int effectModifier, int energy,
+        int first, int second, int third, int expectedRequired, bool valid)
+    {
+        Initialize(energy, ability);
+        var sequence = new AttackSequenceSelection(new[]
+        {
+            RegisterAttack(1, first),
+            RegisterAttack(2, second, AttackTier.Tier2, AttackTier.Tier2),
+            RegisterAttack(3, third, AttackTier.Tier3, AttackTier.Tier3)
+        });
+        int transactions = 0;
+        zones.OnTransactionCommitted += _ => transactions++;
+        for (int i = 0; i < 3; i++)
+        {
+            var result = validator.ValidateDeclaration(4, 9, sequence, effectModifier);
+            Assert.That(result.IsValid, Is.EqualTo(valid));
+            Assert.That(result.SequenceEnergy.Value.RequiredEnergy, Is.EqualTo(expectedRequired));
+            Assert.That(result.SequenceEnergy.Value.CanAfford, Is.EqualTo(valid));
+            Assert.That(result.SequenceEnergy.Value.RemainingEnergy, Is.EqualTo(System.Math.Max(0, energy - expectedRequired)));
+            if (!valid)
+                Assert.That(result.Outcome, Is.EqualTo(AttackValidationOutcome.InsufficientSequenceEnergy));
+        }
+        Assert.That(transactions, Is.Zero);
+        Assert.That(attacker.Energy.AvailableEnergy, Is.EqualTo(energy));
+        Assert.That(attacker.Fighter.TurnAbilityUses, Is.Zero);
+        foreach (var selection in sequence.Selections)
+            Assert.That(zones.GetZone(selection.CardInstanceId), Is.EqualTo(CardZone.Hand));
     }
 
     [Test]
@@ -454,6 +496,27 @@ public class AttackValidatorDeclarationTests
         Assert.That(
             result.InitialCost.Value.AvailableEnergy,
             Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Validate_PreviouslyAffordableSequenceRechecksLiveBudget()
+    {
+        Initialize(3);
+        var sequence = new AttackSequenceSelection(new[]
+        {
+            RegisterAttack(1, 2),
+            RegisterAttack(2, 1, AttackTier.Tier2, AttackTier.Tier2)
+        });
+        Assert.That(validator.ValidateDeclaration(4, 9, sequence).IsValid, Is.True);
+        Assert.That(attacker.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
+        var result = validator.ValidateDeclaration(4, 9, sequence);
+        Assert.That(result.Outcome, Is.EqualTo(AttackValidationOutcome.InsufficientSequenceEnergy));
+        Assert.That(result.InitialCost.Value.CanAfford, Is.True);
+        Assert.That(result.SequenceEnergy.Value.AvailableEnergy, Is.EqualTo(2));
+        Assert.That(result.SequenceEnergy.Value.RequiredEnergy, Is.EqualTo(3));
+        Assert.That(result.RejectedSelectionIndex, Is.EqualTo(1));
+        Assert.That(zones.GetZone(1), Is.EqualTo(CardZone.Hand));
+        Assert.That(zones.GetZone(2), Is.EqualTo(CardZone.Hand));
     }
 
     [Test]

@@ -56,6 +56,13 @@ namespace StrikeKings.Presentation
         private readonly Dictionary<PresentationCardIdentity, Entry> entries =
             new Dictionary<PresentationCardIdentity, Entry>();
 
+        // Offers are immutable for the lifetime of the frozen decision.
+        // Avoid re-scanning the full attack catalogue for every card and
+        // every presenter lifetime check on every frame.
+        private ReleaseSceneDecisionView offerDecision;
+        private readonly Dictionary<int, ReleaseSceneActionView[]> offerCache =
+            new Dictionary<int, ReleaseSceneActionView[]>();
+
         private readonly PresentationLifetime lifetime = new PresentationLifetime();
         private PresentationDecisionBinding applied;
         private PresentationCardIdentity? focused;
@@ -109,9 +116,21 @@ namespace StrikeKings.Presentation
                 action.Type != GameCommandType.DeclareAttackSequence &&
                 action.Type != GameCommandType.SelectReactionChoice;
 
-        private static ReleaseSceneActionView[] Offers(ReleaseSceneDecisionView decision, int instanceId)
-            => decision.RequiredCleanupDiscardCount.HasValue ? Array.Empty<ReleaseSceneActionView>() :
-                decision.Actions.Where(action => ReferencesCard(action, instanceId)).ToArray();
+        private ReleaseSceneActionView[] Offers(ReleaseSceneDecisionView decision, int instanceId)
+        {
+            if (!ReferenceEquals(offerDecision, decision))
+            {
+                offerCache.Clear();
+                offerDecision = decision;
+            }
+            if (!offerCache.TryGetValue(instanceId, out var offers))
+            {
+                offers = decision.RequiredCleanupDiscardCount.HasValue ? Array.Empty<ReleaseSceneActionView>() :
+                    decision.Actions.Where(action => ReferencesCard(action, instanceId)).ToArray();
+                offerCache.Add(instanceId, offers);
+            }
+            return offers;
+        }
 
         private bool TryDecision(PresentationDecisionBinding expected, out ReleaseSceneDecisionView decision)
         {
@@ -246,9 +265,8 @@ namespace StrikeKings.Presentation
             if (offers.Length == 0) return false;
             var combat = GetComponent<PhysicalCombatActionView>();
             if (combat != null && combat.isActiveAndEnabled &&
-                offers.All(a => a.Type == GameCommandType.DeclareAttackSequence) &&
-                combat.CurrentBinding != null)
-                return combat.TryClickAttackCard(expected, mouse);
+                offers.All(a => a.Type == GameCommandType.DeclareAttackSequence))
+                return combat.CurrentBinding != null && combat.TryClickAttackCard(expected, mouse);
             if (offers.Length == 1 && IsSimple(offers[0], expected.Identity.InstanceId))
             {
                 if (Driver.SelectedActionIndex(expected.Decision) == offers[0].Index)
@@ -267,6 +285,12 @@ namespace StrikeKings.Presentation
             if (!Resolve(expected, out _, out _, out var offers) ||
                 !Driver.CanUseRevealedPointer(expected.Decision, mouse) ||
                 !offers.Any(action => action.Index == actionIndex)) return false;
+            // The physical composer owns ordinary attack confirmation.
+            // A generic hand caller cannot stage a competing tier variant.
+            var combat = GetComponent<PhysicalCombatActionView>();
+            if (combat != null && combat.isActiveAndEnabled &&
+                offers.Any(a => a.Index == actionIndex && a.Type == GameCommandType.DeclareAttackSequence))
+                return false;
             bool staged = Driver.TrySelectPointerAction(expected.Decision, actionIndex, mouse);
             if (staged) focused = expected.Identity;
             RefreshNow();
@@ -306,8 +330,13 @@ namespace StrikeKings.Presentation
         // committed by the host on its normal tick.
         public bool TryConfirmSelection(PresentationDecisionBinding expected, Mouse mouse)
         {
-            if (!TryDecision(expected, out _) || !Driver.IsSelectionReady(expected) ||
+            if (!TryDecision(expected, out var decision) || !Driver.IsSelectionReady(expected) ||
                 !Driver.CanUseRevealedPointer(expected, mouse)) return false;
+            var combat = GetComponent<PhysicalCombatActionView>();
+            int? selected = Driver.SelectedActionIndex(expected);
+            if (combat != null && combat.isActiveAndEnabled &&
+                decision.Actions.Any(a => a.Index == selected && a.Type == GameCommandType.DeclareAttackSequence))
+                return false;
             bool queued = Driver.TryQueuePointerConfirmation(expected, mouse);
             RefreshNow();
             return queued;
@@ -328,6 +357,8 @@ namespace StrikeKings.Presentation
         {
             ClearEntries(entries);
             entries.Clear();
+            offerCache.Clear();
+            offerDecision = null;
             lifetime.Invalidate();
             applied = null;
             focused = null;

@@ -50,6 +50,8 @@ public partial class AttackPhaseCommandTests
             attackCount: attackCount,
             energyCount: attackCount);
 
+        Assert.That(playerOne.Energy.AvailableEnergy, Is.EqualTo(attackCount));
+
         var attack = ResolveCommandAttempt(
             session,
             0,
@@ -60,6 +62,7 @@ public partial class AttackPhaseCommandTests
         Assert.That(result.IsMatchCompleted, Is.True);
         Assert.That(result.SequenceResult.IsInterrupted, Is.True);
         Assert.That(result.SequenceResult.FinalizedAttackCount, Is.EqualTo(1));
+        Assert.That(result.SequenceResult.FinalizedEnergySpent, Is.EqualTo(1));
 
         Assert.That(
             result.SequenceResult.UnresolvedDiscardCount,
@@ -328,7 +331,8 @@ public partial class AttackPhaseCommandTests
     {
         var session = CreateCommittedCommandSequence(
             attackCount: 2,
-            energyCount: 1);
+            energyCount: 2);
+        Assert.That(playerOne.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
 
         var first = ResolveCommandAttempt(session, 0);
 

@@ -44,12 +44,15 @@ namespace StrikeKings.Core
                 decision.Reaction != null || decision.PlayerId != decision.TurnOwnerId)
                 return results.AsReadOnly();
 
-            foreach (var command in decision.LegalActions.Commands)
+            var modifiers = AIAttackModifierProfile.From(decision);
+            for (int index = 0; index < decision.LegalActions.Commands.Count; index++)
             {
+                var command = decision.LegalActions.Commands[index];
                 if (command == null || command.Type != GameCommandType.DeclareAttackSequence ||
                     command.PlayerId != decision.PlayerId || command.Context != decision.Context ||
                     command.AttackSequence == null ||
-                    command.AttackSequence.Count > profile.MaximumCommittedOrdinaryAttacks)
+                    command.AttackSequence.Count > profile.MaximumCommittedOrdinaryAttacks ||
+                    !decision.IsSelectableAction(index))
                     continue;
 
                 decimal damage = 0m;
@@ -57,7 +60,6 @@ namespace StrikeKings.Core
                 decimal survivingChain = 0m;
                 var projectedCards = new List<AIAttackProjectionCard>();
                 AttackTier? previousTier = null;
-                var modifiers = AIAttackModifierProfile.From(decision);
                 bool linksPrevented = modifiers.Stunned;
                 long cost = 0;
                 bool complete = true;
@@ -136,3 +138,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

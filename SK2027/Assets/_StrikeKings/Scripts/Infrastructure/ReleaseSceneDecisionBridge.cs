@@ -102,7 +102,8 @@ namespace StrikeKings.Infrastructure
         internal bool SelectAction(ReleaseSceneDecisionView expected, int index)
         {
             if (expected == null || !ReferenceEquals(expected, Current) || !raw.PrivateCardsVisible ||
-                index < 0 || index >= raw.LegalActions.Commands.Count) return false;
+                index < 0 || index >= raw.LegalActions.Commands.Count ||
+                !raw.IsSelectableAction(index)) return false;
             var command = raw.LegalActions.Commands[index];
             if (command.Type == GameCommandType.ConfirmReactionReadiness ||
                 command.Type == GameCommandType.ClaimReaction || command.Type == GameCommandType.DeclineReaction)
@@ -193,3 +194,4 @@ namespace StrikeKings.Infrastructure
         }
     }
 }
+

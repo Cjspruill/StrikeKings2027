@@ -52,9 +52,11 @@ namespace StrikeKings.Core
             // Iterate original P05 order, not caller subset order. Accept
             // only actual offered objects, even if a fabricated command
             // has the same payload or GUID. Remove avoids duplicates.
-            foreach (GameCommand offered in decision.LegalActions.Commands)
+            for (int index = 0; index < decision.LegalActions.Commands.Count; index++)
             {
-                if (!permitted.Remove(offered) || !IsCandidate(decision, profile, offered))
+                GameCommand offered = decision.LegalActions.Commands[index];
+                if (!permitted.Remove(offered) || !decision.IsSelectableAction(index) ||
+                    !IsCandidate(decision, profile, offered))
                     continue;
 
                 AIDecisionScore contribution;
@@ -188,3 +190,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

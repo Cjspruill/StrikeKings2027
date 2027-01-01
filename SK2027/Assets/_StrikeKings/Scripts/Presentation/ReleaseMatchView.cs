@@ -134,7 +134,8 @@ namespace StrikeKings.Presentation
         }
         public bool IsHandRevealed => displayed != null && displayed.PrivateCardsVisible && !NeedsReveal;
         private bool NeedsReveal => displayed != null && host.RequiresPassControl &&
-            displayed.PrivateCardsVisible && revealedOwner != displayed.PlayerId;
+            displayed.PrivateCardsVisible &&
+            (revealedOwner != displayed.PlayerId || !host.IsPassControlAcknowledged(displayed));
 
         private void OnEnable()
         {
@@ -280,9 +281,9 @@ namespace StrikeKings.Presentation
 
         private void Reveal(ReleaseSceneDecisionView expected)
         {
-            if (!Current(expected)) return;
+            if (!Current(expected) || !host.TryClearSelection(expected) ||
+                !host.TryAcknowledgePassControl(expected)) return;
             revealedOwner = expected.PlayerId;
-            host.TryClearSelection(expected);
         }
 
         private ReleaseSceneActionView[] OrdinaryActions() => displayed == null
@@ -397,9 +398,15 @@ namespace StrikeKings.Presentation
             var view = displayed;
             // A late input topology change can revoke a view before this render.
             if (view != null && !Current(view)) { displayed = view = null; ResetSelection(); }
-            heading.text = "STRIKE KINGS   |   " + (host.Status == MatchStatus.Completed
+            string headingText = "STRIKE KINGS   |   " + (host.Status == MatchStatus.Completed
                 ? $"Player {Seat(host.WinnerPlayerId.GetValueOrDefault())} wins"
                 : $"Round {host.RoundNumber}   Turn {host.TurnNumber}   {host.Phase}");
+            var clock = TurnClockDisplay.Create(host.MatchId, host.TurnNumber, host.Status, host.CurrentTurnClock);
+            if (clock != null)
+                headingText += "   |   " + clock.TimeText +
+                    (clock.Tone != TurnClockDisplayTone.Normal
+                        ? " " + clock.StatusText : "");
+            if (heading.text != headingText) heading.text = headingText;
             firstStats.text = Stats(host.PlayerOnePublic, 1);
             secondStats.text = Stats(host.PlayerTwoPublic, 2);
             bool visible = IsHandRevealed;
@@ -617,3 +624,4 @@ namespace StrikeKings.Presentation
         }
     }
 }
+

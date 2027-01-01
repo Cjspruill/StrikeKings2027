@@ -13,6 +13,13 @@ namespace StrikeKings.Core
 
         public int Count => Selections.Count;
 
+        // Declaration order, not combat-link qualification. AttackSelection
+        // already guarantees each assigned tier is a single valid tier.
+        internal static bool CanFollowTier(AttackTier previous, AttackTier next)
+        {
+            return (int)next >= (int)previous;
+        }
+
         public AttackSequenceSelection(
             IReadOnlyList<AttackSelection> selections)
         {

@@ -27,6 +27,13 @@ namespace StrikeKings.Core
         RetryCleanupExchangeVictory,
         RetryResourceVictory,
         RetryNowOrNeverOutcome,
-        RetryNowOrNeverCommitment
+        RetryNowOrNeverCommitment,
+        TimeoutBeginDraw,
+        TimeoutCompleteEnergyPhase,
+        TimeoutCompleteAttackPhase,
+        TimeoutSkipCleanupExchange,
+        TimeoutMandatoryCleanup,
+        TimeoutCompleteEndPhase
     }
 }
+

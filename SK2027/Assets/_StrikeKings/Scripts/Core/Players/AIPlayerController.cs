@@ -54,15 +54,16 @@ namespace StrikeKings.Core
                 return null;
 
             var candidates = new List<GameCommand>();
-            foreach (GameCommand offered in decision.LegalActions.Commands)
+            for (int index = 0; index < decision.LegalActions.Commands.Count; index++)
             {
-                if (offered == null || offered.PlayerId != PlayerId ||
+                GameCommand offered = decision.LegalActions.Commands[index];
+                if (!decision.IsSelectableAction(index) || offered == null || offered.PlayerId != PlayerId ||
                     offered.Context != decision.Context ||
                     emittedIds.Contains(offered.CommandId))
                     continue;
 
                 // Count the ENTIRE declaration, not just its linked subset.
-                // Do not filter non-attack commands or P05's original set.
+                // Keep non-attack commands and P05's original set unchanged.
                 if (offered.Type == GameCommandType.DeclareAttackSequence &&
                     (offered.AttackSequence == null ||
                      offered.AttackSequence.Count > Profile.MaximumCommittedOrdinaryAttacks))
@@ -130,3 +131,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

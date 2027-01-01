@@ -192,16 +192,25 @@ public partial class MatchEffectAttackCostIntegrationTests
         int b = preparation.Selections[1].CardInstanceId;
         int c = preparation.Selections[2].CardInstanceId;
         ConfigureEnumerationAttack(controller, a, AttackTier.Tier1);
-        ConfigureEnumerationAttack(controller, b, AttackTier.Tier2);
+        ConfigureEnumerationAttack(controller, b, AttackTier.Tier1);
         ConfigureEnumerationAttack(controller, c, AttackTier.Tier3);
 
         var processor = controller.ParticipantCommands;
         int id = owner.PlayerId;
         Assert.That(processor.RefreshDecision(102d), Is.True);
         var decision = CaptureParticipantDecision(processor, id);
-        var reverse = EnumerationAttacks(decision.LegalActions).Single(command =>
+        // Legal but non-linking: same tier twice, then a skipped tier.
+        var nonLinking = EnumerationAttacks(decision.LegalActions).Single(command =>
             command.AttackSequence.Selections.Select(x => x.CardInstanceId)
-                .SequenceEqual(new[] { c, b, a }));
+                .SequenceEqual(new[] { a, b, c }));
+        var reverse = GameCommand.DeclareAttackSequence(Guid.NewGuid(), id,
+            decision.Context, controller.Match.GetOpponent(id).PlayerId,
+            new AttackSequenceSelection(new[]
+            {
+                new AttackSelection(c, AttackTier.Tier3),
+                new AttackSelection(b, AttackTier.Tier1),
+                new AttackSelection(a, AttackTier.Tier1)
+            }));
         Assert.That(EnumerationAttacks(decision.LegalActions).Max(x => x.AttackSequence.Count),
             Is.EqualTo(3));
 
@@ -211,7 +220,9 @@ public partial class MatchEffectAttackCostIntegrationTests
             Assert.That(offered.Where(x => x.Type == GameCommandType.DeclareAttackSequence)
                 .All(x => x.AttackSequence.Count <= cap), Is.True);
             Assert.That(offered.Any(x => x.Type == GameCommandType.CompleteAttackPhase), Is.True);
-            Assert.That(offered.Contains(reverse), Is.EqualTo(cap == 3));
+            Assert.That(offered.Contains(nonLinking), Is.EqualTo(cap == 3));
+            Assert.That(offered.Any(x => x.Type == GameCommandType.DeclareAttackSequence &&
+                x.AttackSequence.Selections[0].CardInstanceId == c && x.AttackSequence.Count > 1), Is.False);
             return BaselineAIDecisionPolicy.Select(d, p, offered);
         });
         var chosen = ai.SelectCommand(decision);
@@ -222,13 +233,15 @@ public partial class MatchEffectAttackCostIntegrationTests
         Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
 
         var bypass = new AIPlayerController(id, processor.MatchId, profile,
-            (d, p, offered) => reverse);
+            (d, p, offered) => nonLinking);
         if (cap == 3)
-            Assert.That(bypass.SelectCommand(decision), Is.SameAs(reverse));
+            Assert.That(bypass.SelectCommand(decision), Is.SameAs(nonLinking));
         else
             Assert.That(bypass.SelectCommand(decision), Is.Null);
-        // P05 retains every game-legal sequence, including reverse order.
-        Assert.That(decision.LegalActions.Commands.Contains(reverse), Is.True);
+        var forged = new AIPlayerController(id, processor.MatchId, profile,
+            (d, p, offered) => reverse);
+        Assert.That(forged.SelectCommand(decision), Is.Null);
+        Assert.That(decision.LegalActions.Commands.Contains(nonLinking), Is.True);
     }
 
     [Test]

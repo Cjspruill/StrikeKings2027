@@ -55,9 +55,9 @@ namespace StrikeKings.Infrastructure
             {
                 policy = new AnalyticsSettings(collectionEnabled: true, localPersistenceEnabled: true,
                     localExportEnabled: true);
-                var plan = ReleaseBatchFactory.CreatePlan(content,
+                var plan = ReleaseBatchFactory.CreateCurrentPlan(content,
                     new[] { AIDifficulty.Easy, AIDifficulty.Medium, AIDifficulty.Hard }, 1, 2027,
-                    Application.version, "1.1", "1.1.0");
+                    Application.version);
                 active = ReleaseBatchFactory.CreateCoordinator(content, plan, policy, continueOnFailure: true);
                 destination = Path.Combine(root, "StrikeKings-Balance-" + active.LastSnapshot.BatchId.ToString("N"));
                 Drive();

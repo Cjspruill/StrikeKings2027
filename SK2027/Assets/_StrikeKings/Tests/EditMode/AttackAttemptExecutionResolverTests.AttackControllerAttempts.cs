@@ -585,7 +585,7 @@ public partial class AttackAttemptExecutionResolverTests
     [Test]
     public void ControllerBeginAttack_InsufficientRemainingEnergy_CleansSequence()
     {
-        Initialize(availableEnergy: 1);
+        Initialize(availableEnergy: 2);
 
         var controller = CreateAttackController();
 
@@ -593,6 +593,9 @@ public partial class AttackAttemptExecutionResolverTests
             controller,
             Register(1, cost: 1, accuracy: 0),
             Register(2, cost: 1, accuracy: 0));
+
+        // Simulate energy becoming unavailable after a valid commitment.
+        Assert.That(attacker.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
 
         var first = ResolveControllerAttack(controller, session);
 

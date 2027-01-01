@@ -40,6 +40,10 @@ namespace StrikeKings.Core
 
         AttackAlreadyCommitted = 29,
 
-        TargetProtectedByIntimidate = 30
+        TargetProtectedByIntimidate = 30,
+
+        DescendingAttackTier = 31,
+
+        InsufficientSequenceEnergy = 32
     }
 }

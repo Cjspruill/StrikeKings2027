@@ -17,6 +17,36 @@ namespace StrikeKings.Core
         internal PlayerDecisionPublicState Opponent { get; }
         internal PlayerDecisionReaction Reaction { get; }
 
+        private bool attackCompositionCaptured;
+        private AttackCompositionCatalog attackComposition;
+
+        // All selection adapters share the same immutable snapshot catalogue.
+        // Lazy creation avoids doing attack work for non-attack decisions.
+        internal AttackCompositionCatalog AttackComposition
+        {
+            get
+            {
+                if (!attackCompositionCaptured)
+                {
+                    attackComposition = AttackCompositionCatalog.FromDecision(this);
+                    attackCompositionCaptured = true;
+                }
+                return attackComposition;
+            }
+        }
+
+        // Index refers to the original authority list, never a filtered-list
+        // position. Non-ordinary actions retain their existing contracts.
+        internal bool IsSelectableAction(int index)
+        {
+            if (index < 0 || index >= LegalActions.Commands.Count) return false;
+            var command = LegalActions.Commands[index];
+            return command != null &&
+                (command.Type != GameCommandType.DeclareAttackSequence ||
+                 (AttackComposition?.IsReachableActionIndex(index) ?? false));
+        }
+
+
         // In readiness/claim-only views, the participant gets action
         // controls but not their private card identities or choices.
         internal bool PrivateCardsVisible { get; }
@@ -95,3 +125,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

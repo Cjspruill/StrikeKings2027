@@ -198,7 +198,7 @@ public class AttackValidatorTierTests
     }
 
     [TestCase(AttackTier.Tier1, AttackTier.Tier1)]
-    [TestCase(AttackTier.Tier3, AttackTier.Tier1)]
+    [TestCase(AttackTier.Tier1, AttackTier.Tier3)]
     [TestCase(AttackTier.Tier2, AttackTier.Tier2)]
     public void Validate_IndividuallyEligibleTiers_AreValidSelections(
         AttackTier firstTier,
@@ -211,6 +211,67 @@ public class AttackValidatorTierTests
             Register(2, secondTier, secondTier));
 
         Assert.That(result.IsValid, Is.True);
+    }
+
+    private static IEnumerable<TestCaseData> AllAssignedTierOrders()
+    {
+        var tiers = new[] { AttackTier.Tier1, AttackTier.Tier2, AttackTier.Tier3 };
+        foreach (var first in tiers)
+        {
+            yield return new TestCaseData(new object[] { new[] { first } });
+            foreach (var second in tiers)
+            {
+                yield return new TestCaseData(new object[] { new[] { first, second } });
+                foreach (var third in tiers)
+                    yield return new TestCaseData(new object[] { new[] { first, second, third } });
+            }
+        }
+    }
+
+    [TestCaseSource(nameof(AllAssignedTierOrders))]
+    public void Validate_AllAssignedOrders_RejectsFirstDescendingTier(AttackTier[] tiers)
+    {
+        Initialize();
+        var selections = new AttackSelection[tiers.Length];
+        int rejectedIndex = -1;
+        for (int i = 0; i < tiers.Length; i++)
+        {
+            selections[i] = Register(i + 1,
+                AttackTier.Tier1 | AttackTier.Tier2 | AttackTier.Tier3, tiers[i]);
+            if (i > 0 && rejectedIndex == -1 && (int)tiers[i] < (int)tiers[i - 1])
+                rejectedIndex = i;
+        }
+        var result = Validate(selections);
+        Assert.That(result.IsValid, Is.EqualTo(rejectedIndex == -1));
+        if (rejectedIndex >= 0)
+        {
+            Assert.That(result.Outcome, Is.EqualTo(AttackValidationOutcome.DescendingAttackTier));
+            Assert.That(result.RejectedSelectionIndex, Is.EqualTo(rejectedIndex));
+            Assert.That(result.RejectedCardInstanceId, Is.EqualTo(rejectedIndex + 1));
+        }
+        foreach (var selection in selections)
+            Assert.That(zones.GetZone(selection.CardInstanceId), Is.EqualTo(CardZone.Hand));
+        Assert.That(match.HasCommittedAttackThisTurn, Is.False);
+        Assert.That(attacker.Fighter.TurnAbilityUses, Is.Zero);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public void Validate_DescendingCreatureSubstitution_IsRejectedEvenWithBurnOut(
+        bool burnOut, bool stunned)
+    {
+        Initialize(FighterAbilityType.AttackTierSubstitution);
+        var sequence = new AttackSequenceSelection(new[]
+        {
+            Register(1, AttackTier.Tier3, AttackTier.Tier3),
+            Register(2, AttackTier.Tier3, AttackTier.Tier1, true)
+        });
+        var result = validator.ValidateTierEligibility(4, 9, sequence, burnOut, stunned);
+        Assert.That(result.Outcome, Is.EqualTo(AttackValidationOutcome.DescendingAttackTier));
+        Assert.That(result.RejectedSelectionIndex, Is.EqualTo(1));
+        Assert.That(attacker.AbilityResolver.CanResolveAttackTierSubstitution(), Is.True);
     }
 
     [TestCase(AttackTier.Tier1, AttackTier.Tier2)]
@@ -362,7 +423,7 @@ public class AttackValidatorTierTests
         if (invalidEarlierLink)
         {
             result = Validate(
-                Register(1, AttackTier.Tier3, AttackTier.Tier3),
+                Register(1, AttackTier.Tier1, AttackTier.Tier1),
                 Register(2, AttackTier.Tier1, AttackTier.Tier1),
                 Register(3, AttackTier.Tier1, AttackTier.Tier2, true));
         }

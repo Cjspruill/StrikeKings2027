@@ -17,13 +17,15 @@ namespace StrikeKings.Core
             if (controller.IsDisposed || !controller.IsActive)
             {
                 ClearIssuedDecision();
+                ObserveTurnClockAfterOperation(nowSeconds);
                 return new AutomaticResolutionResult(
                     !controller.IsDisposed && controller.Status == MatchStatus.Completed
                         ? AutomaticResolutionOutcome.MatchCompleted
                         : AutomaticResolutionOutcome.MatchUnavailable);
             }
 
-            if (!ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds))
+            if (!ReactionOpportunityScheduler.IsValidTimestamp(nowSeconds) ||
+                !TrySampleTurnClock(nowSeconds))
                 return new AutomaticResolutionResult(AutomaticResolutionOutcome.ClockRejected);
 
             isProcessing = true;
@@ -172,6 +174,9 @@ namespace StrikeKings.Core
                     controller.Match.PlayerTwo.IsDefeated)
                     return Integrity();
 
+                if (IsTimedOrdinaryDecisionExpired)
+                    return AdvanceExpiredTurn(nowSeconds);
+
                 return new AutomaticResolutionResult(
                     AutomaticResolutionOutcome.AwaitingParticipantDecision);
             }
@@ -179,7 +184,8 @@ namespace StrikeKings.Core
             {
                 // Every state-changing operation invalidated its issued
                 // participant context before dispatch, including exceptions.
-                isProcessing = false;
+                try { ObserveTurnClockAfterOperation(nowSeconds); }
+                finally { isProcessing = false; }
             }
         }
 
@@ -233,3 +239,4 @@ namespace StrikeKings.Core
             new AutomaticResolutionResult(AutomaticResolutionOutcome.IntegrityRecoveryRequired, operation);
     }
 }
+

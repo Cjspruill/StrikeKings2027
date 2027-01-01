@@ -206,8 +206,10 @@ namespace StrikeKings.Input
             if (selectedCommand != null)
             {
                 bool offered = false;
-                foreach (var candidate in displayedView.LegalActions.Commands)
-                    if (ReferenceEquals(candidate, selectedCommand)) { offered = true; break; }
+                for (int index = 0; index < displayedView.LegalActions.Commands.Count; index++)
+                    if (ReferenceEquals(displayedView.LegalActions.Commands[index], selectedCommand) &&
+                        displayedView.IsSelectableAction(index))
+                    { offered = true; break; }
                 if (!offered || !displayedView.PrivateCardsVisible) return false;
             }
 
@@ -372,4 +374,5 @@ namespace StrikeKings.Input
         }
     }
 }
+
 

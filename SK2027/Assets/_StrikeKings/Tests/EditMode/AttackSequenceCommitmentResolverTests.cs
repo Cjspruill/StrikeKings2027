@@ -331,19 +331,44 @@ public class AttackSequenceCommitmentResolverTests
     }
 
     [Test]
-    public void TryCommit_LaterUnaffordableCard_CanStillBeCommitted()
+    public void TryCommit_LaterUnaffordableCard_RejectsAtomically()
     {
         var result = Commit(
             Register(1, cost: 2),
             Register(2, AttackTier.Tier2, cost: 3));
 
-        Assert.That(result.Success, Is.True);
-
-        Assert.That(
-            zones.GetZone(2),
-            Is.EqualTo(CardZone.CommittedAttack));
-
+        Assert.That(result.Success, Is.False);
+        Assert.That(result.Validation.Outcome, Is.EqualTo(AttackValidationOutcome.InsufficientSequenceEnergy));
+        Assert.That(result.Validation.RejectedSelectionIndex, Is.EqualTo(1));
+        Assert.That(result.Validation.SequenceEnergy.Value.RequiredEnergy, Is.EqualTo(5L));
+        Assert.That(zones.GetZone(1), Is.EqualTo(CardZone.Hand));
+        Assert.That(zones.GetZone(2), Is.EqualTo(CardZone.Hand));
+        Assert.That(match.HasCommittedAttackThisTurn, Is.False);
+        Assert.That(match.IsResolving, Is.False);
         Assert.That(playerOne.Energy.AvailableEnergy, Is.EqualTo(2));
+
+        // Rejected commitment does not consume the turn's attack.
+        Assert.That(Commit(new AttackSelection(1, AttackTier.Tier1)).Success, Is.True);
+        Assert.That(playerOne.Energy.AvailableEnergy, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void TryCommit_ExactBudgetCommitsCardsButDoesNotSpendEnergy()
+    {
+        var first = Register(1, cost: 1);
+        var second = Register(2, AttackTier.Tier2, cost: 1);
+        int transactions = 0;
+        zones.OnTransactionCommitted += _ => transactions++;
+
+        var result = Commit(first, second);
+
+        Assert.That(result.Success, Is.True);
+        Assert.That(result.Validation.SequenceEnergy.Value.RequiredEnergy, Is.EqualTo(2));
+        Assert.That(result.Validation.SequenceEnergy.Value.RemainingEnergy, Is.Zero);
+        Assert.That(zones.GetZone(1), Is.EqualTo(CardZone.CommittedAttack));
+        Assert.That(zones.GetZone(2), Is.EqualTo(CardZone.CommittedAttack));
+        Assert.That(playerOne.Energy.AvailableEnergy, Is.EqualTo(2));
+        Assert.That(transactions, Is.EqualTo(1));
     }
 
     [Test]

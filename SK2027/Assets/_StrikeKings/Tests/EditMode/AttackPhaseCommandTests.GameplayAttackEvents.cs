@@ -163,7 +163,8 @@ public partial class AttackPhaseCommandTests
     [Test]
     public void AttackHistory_InsufficientEnergyCancelsOnlyRemainingAttack()
     {
-        var session = CreateCommittedCommandSequence(attackCount: 2, energyCount: 1);
+        var session = CreateCommittedCommandSequence(attackCount: 2, energyCount: 2);
+        Assert.That(playerOne.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
         var first = ResolveCommandAttempt(session, 0);
         Assert.That(controller.FinalizeAttackAttempt(session, first).Success, Is.True);
         Assert.That(controller.BeginAttackAttempt(session, 1).Success, Is.False);

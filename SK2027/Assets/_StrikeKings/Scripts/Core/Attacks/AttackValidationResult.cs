@@ -18,6 +18,8 @@ namespace StrikeKings.Core
 
         public AttackEnergyCostEvaluation? InitialCost { get; }
 
+        public AttackSequenceEnergyEvaluation? SequenceEnergy { get; }
+
         public bool IsValid =>
             Outcome == AttackValidationOutcome.Valid;
 
@@ -29,7 +31,8 @@ namespace StrikeKings.Core
             int roundNumber,
             int? rejectedSelectionIndex = null,
             int? rejectedCardInstanceId = null,
-            AttackEnergyCostEvaluation? initialCost = null)
+            AttackEnergyCostEvaluation? initialCost = null,
+            AttackSequenceEnergyEvaluation? sequenceEnergy = null)
         {
             Outcome = outcome;
             AttackerId = attackerId;
@@ -40,6 +43,7 @@ namespace StrikeKings.Core
             RejectedSelectionIndex = rejectedSelectionIndex;
             RejectedCardInstanceId = rejectedCardInstanceId;
             InitialCost = initialCost;
+            SequenceEnergy = sequenceEnergy;
         }
     }
 }

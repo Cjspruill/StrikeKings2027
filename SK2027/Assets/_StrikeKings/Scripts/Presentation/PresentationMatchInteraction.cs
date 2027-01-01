@@ -85,6 +85,7 @@ namespace StrikeKings.Presentation
         public void Invalidate()
         {
             if (IsCurrent(binding)) host.TryClearSelection(decision);
+            if (host != null) host.ClearPassControlAcknowledgement();
             Forget(true);
         }
 
@@ -106,7 +107,8 @@ namespace StrikeKings.Presentation
         }
 
         private bool NeedsReveal => decision.PrivateCardsVisible && host.RequiresPassControl &&
-            (revealedOwner != decision.PlayerId || revealedMatch != decision.Context.MatchId);
+            (revealedOwner != decision.PlayerId || revealedMatch != decision.Context.MatchId ||
+             !host.IsPassControlAcknowledged(decision));
 
         public bool IsHandRevealed(PresentationDecisionBinding expected)
             => IsCurrent(expected) && decision.PrivateCardsVisible && !NeedsReveal;
@@ -142,7 +144,8 @@ namespace StrikeKings.Presentation
 
         private bool Reveal()
         {
-            if (submissionQueued || !NeedsReveal || !host.TryClearSelection(decision)) return false;
+            if (submissionQueued || !NeedsReveal || !host.TryClearSelection(decision) ||
+                !host.TryAcknowledgePassControl(decision)) return false;
             revealedOwner = decision.PlayerId;
             revealedMatch = decision.Context.MatchId;
             return true;

@@ -84,9 +84,11 @@ namespace StrikeKings.Core
                 selection.Type == GameCommandType.ResolveMandatoryCleanup)
                 return false;
 
-            foreach (var offered in CurrentDecision.LegalActions.Commands)
+            for (int index = 0; index < CurrentDecision.LegalActions.Commands.Count; index++)
             {
-                if (!emittedIds.Contains(offered.CommandId) &&
+                var offered = CurrentDecision.LegalActions.Commands[index];
+                if (CurrentDecision.IsSelectableAction(index) &&
+                    !emittedIds.Contains(offered.CommandId) &&
                     SameOfferedAction(offered, selection))
                 {
                     pending = offered;
@@ -172,9 +174,10 @@ namespace StrikeKings.Core
                 return decision.LegalActions.ContainsMandatoryCleanupSelection(
                     selection.CleanupCardInstanceIds);
 
-            foreach (var offered in decision.LegalActions.Commands)
+            for (int index = 0; index < decision.LegalActions.Commands.Count; index++)
             {
-                if (SameOfferedAction(offered, selection))
+                var offered = decision.LegalActions.Commands[index];
+                if (decision.IsSelectableAction(index) && SameOfferedAction(offered, selection))
                     return true;
             }
 
@@ -219,3 +222,4 @@ namespace StrikeKings.Core
         }
     }
 }
+

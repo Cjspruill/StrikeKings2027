@@ -84,6 +84,7 @@ namespace StrikeKings.Infrastructure
         public IReadOnlyList<ReleaseSceneCardView> OwnHand { get; }
         public IReadOnlyList<ReleaseSceneCardView> OwnDiscard { get; }
         public IReadOnlyList<ReleaseSceneActionView> Actions { get; }
+        public AttackCompositionCatalog AttackComposition { get; }
         public int? RequiredCleanupDiscardCount { get; }
         public IReadOnlyList<int> EligibleCleanupCardIds { get; }
         public ReactionWindowState? ReactionState { get; }
@@ -100,8 +101,12 @@ namespace StrikeKings.Infrastructure
             Opponent = new ReleaseSceneParticipantView(snapshot.Opponent);
             OwnHand = Copy(snapshot.OwnHand, PrivateCardsVisible);
             OwnDiscard = Copy(snapshot.OwnDiscard, PrivateCardsVisible);
-            Actions = Array.AsReadOnly(snapshot.LegalActions.Commands
-                .Select((command, index) => new ReleaseSceneActionView(index, command, PrivateCardsVisible))
+            AttackComposition = snapshot.AttackComposition;
+            // Preserve authority indices despite filtering unreachable
+            // assignments from legacy keyboard/gamepad traversal and UI.
+            Actions = Array.AsReadOnly(Enumerable.Range(0, snapshot.LegalActions.Commands.Count)
+                .Where(snapshot.IsSelectableAction)
+                .Select(index => new ReleaseSceneActionView(index, snapshot.LegalActions.Commands[index], PrivateCardsVisible))
                 .Where(a => PrivateCardsVisible || a.Type == GameCommandType.ConfirmReactionReadiness ||
                     a.Type == GameCommandType.ClaimReaction || a.Type == GameCommandType.DeclineReaction).ToArray());
             RequiredCleanupDiscardCount = PrivateCardsVisible ? snapshot.LegalActions.RequiredCleanupDiscardCount : null;
@@ -118,3 +123,4 @@ namespace StrikeKings.Infrastructure
                 : Array.Empty<ReleaseSceneCardView>());
     }
 }
+

@@ -60,6 +60,7 @@ namespace StrikeKings.Presentation
         private int[] attackOrder = Array.Empty<int>();
         private int[] cleanupOrder = Array.Empty<int>();
         private int? selectedIndex;
+        private int attackRevision;
         private int page;
         private int renderedPageSize;
         private GameObject canvas;
@@ -257,19 +258,24 @@ namespace StrikeKings.Presentation
             else if (composing)
             {
                 title = "Attack sequence";
-                info = Combat.CompleteActionIndices.Count == 0
-                    ? "Select another eligible attack card."
-                    : "Choose the exact attack variant.";
-                foreach (int index in Combat.CompleteActionIndices)
-                    if (Combat.TryGetMatchingOffer(attack, index, out var offer))
-                        result.Add(new PhysicalActionControl(PhysicalActionControlKind.StageAttackVariant,
-                            Describe(source, offer), index, selected: selected == index));
+                info = AttackBudget() + "\n";
+                if (Combat.CanonicalActionIndex is int index &&
+                    Combat.TryGetMatchingOffer(attack, index, out var offer))
+                    info += string.Join("\n", offer.AttackSelections.Select((s, i) =>
+                        (i + 1) + ". " + CardName(source, s.CardInstanceId) + " (" +
+                        Humanize(s.AssignedTier.ToString()) +
+                        (s.RequestsTierSubstitution ? ", substitution" : "") + ")"));
                 result.Add(new PhysicalActionControl(PhysicalActionControlKind.Undo, "Undo last card"));
             }
             else
             {
                 if (source.ReactionState.HasValue) { title = "Reaction"; info = ReactionDetail(current); }
-                else if (attack != null) { title = "Attack sequence"; info = "Choose attack cards on the table."; }
+                else if (attack != null)
+                {
+                    title = "Attack sequence";
+                    info = AttackBudget() + "\n" + (Combat.NextCardIds.Count > 0
+                        ? "Select attack cards on the table." : "No affordable attack available.");
+                }
                 foreach (var action in source.Actions)
                 {
                     if (Dedicated(action.Type) || action.Type == GameCommandType.None ||
@@ -280,13 +286,21 @@ namespace StrikeKings.Presentation
                 }
             }
 
-            if (composing ? Combat.CanConfirm : Driver.IsSelectionReady(current))
+            bool selectedExternalAttack = selected.HasValue &&
+                source.Actions.Any(a => a.Index == selected && a.Type == GameCommandType.DeclareAttackSequence);
+            if (composing && Combat.CanConfirm)
+                result.Add(new PhysicalActionControl(PhysicalActionControlKind.Confirm, "Confirm Attack",
+                    Combat.CanonicalActionIndex));
+            else if (!composing && !selectedExternalAttack && Driver.IsSelectionReady(current))
                 result.Add(new PhysicalActionControl(PhysicalActionControlKind.Confirm, "Confirm"));
             if (composing || selected.HasValue || Driver.CleanupSelection(current).Count > 0 ||
                 Driver.IsSelectionReady(current))
                 result.Add(new PhysicalActionControl(PhysicalActionControlKind.Cancel, "Cancel selection"));
             return result.ToArray();
         }
+
+        private string AttackBudget() => "Placed energy: " + Combat.PlacedEnergy +
+            "  |  Reserved: " + Combat.ReservedEnergy + "\nRunning available: " + Combat.RunningEnergy;
 
         // After board, hand and combat refresh (normal execution order 40).
         // Descriptor identities survive identical captures, not a changed
@@ -303,9 +317,10 @@ namespace StrikeKings.Presentation
             var nextAttackOrder = attack != null ? Combat.OrderedCardIds.ToArray() : Array.Empty<int>();
             var nextCleanupOrder = Driver.CleanupSelection(expected).ToArray();
             int? nextSelected = Driver.SelectedActionIndex(expected);
+            int nextAttackRevision = attack != null ? Combat.DraftRevision : 0;
             bool changed = !ReferenceEquals(decision, expected) ||
                 !ReferenceEquals(handGeneration, generation) || !ReferenceEquals(combatBinding, attack) ||
-                queued != nextQueued || selectedIndex != nextSelected ||
+                queued != nextQueued || selectedIndex != nextSelected || attackRevision != nextAttackRevision ||
                 !attackOrder.SequenceEqual(nextAttackOrder) || !cleanupOrder.SequenceEqual(nextCleanupOrder) ||
                 controls.Length != next.Length ||
                 controls.Where((c, i) => i >= next.Length || !c.SameAs(next[i])).Any();
@@ -313,6 +328,7 @@ namespace StrikeKings.Presentation
             decision = expected; handGeneration = generation; combatBinding = attack;
             heading = title; detail = info; queued = nextQueued;
             attackOrder = nextAttackOrder; cleanupOrder = nextCleanupOrder; selectedIndex = nextSelected;
+            attackRevision = nextAttackRevision;
             if (renderScreenControls)
             {
                 EnsureCanvas();
@@ -322,6 +338,9 @@ namespace StrikeKings.Presentation
                     canvas.SetActive(true);
                     headerText.text = heading;
                     detailText.text = detail;
+                    bool attackDetail = attack != null && !nextQueued;
+                    detailText.GetComponent<LayoutElement>().preferredHeight = attackDetail
+                        ? (nextAttackOrder.Length > 0 ? 148 : 84) : 48;
                     detailText.gameObject.SetActive(!string.IsNullOrEmpty(detail));
                     if (changed || !wasVisible || renderedPageSize != PageSize) RebuildRows();
                 }
@@ -352,9 +371,9 @@ namespace StrikeKings.Presentation
                         Driver.TryQueuePointerReaction(current, expected.ReactionType.Value, mouse);
                     break;
                 case PhysicalActionControlKind.StageAttackVariant:
-                    accepted = combatBinding != null && expected.ActionIndex.HasValue &&
-                        Combat.TryStage(combatBinding, expected.ActionIndex.Value, mouse);
-                    break;
+                    // Kept as an enum value for compatibility; no physical
+                    // control exposes or executes attack variants anymore.
+                    return false;
                 case PhysicalActionControlKind.StageAction:
                     accepted = expected.ActionIndex.HasValue &&
                         Driver.CanUseRevealedPointer(current, mouse) &&
@@ -367,8 +386,10 @@ namespace StrikeKings.Presentation
                     if (accepted) Hand.RefreshNow();
                     break;
                 case PhysicalActionControlKind.Confirm:
-                    accepted = combatBinding != null && Combat.OrderedCardIds.Count > 0
-                        ? Combat.TryConfirm(combatBinding, mouse) : Hand.TryConfirmSelection(current, mouse);
+                    accepted = expected.ActionIndex.HasValue
+                        ? combatBinding != null && Combat.CanonicalActionIndex == expected.ActionIndex &&
+                            Combat.TryConfirm(combatBinding, mouse)
+                        : Combat.OrderedCardIds.Count == 0 && Hand.TryConfirmSelection(current, mouse);
                     break;
                 case PhysicalActionControlKind.Cancel:
                     accepted = combatBinding != null && Combat.OrderedCardIds.Count > 0
@@ -399,7 +420,7 @@ namespace StrikeKings.Presentation
             decision = null; handGeneration = null; combatBinding = null;
             controls = Array.Empty<PhysicalActionControl>();
             heading = detail = string.Empty; queued = false; page = 0;
-            attackOrder = cleanupOrder = Array.Empty<int>(); selectedIndex = null;
+            attackOrder = cleanupOrder = Array.Empty<int>(); selectedIndex = null; attackRevision = 0;
             HideCanvas();
         }
 
@@ -408,8 +429,7 @@ namespace StrikeKings.Presentation
         // alive so press/release across frames can complete.
         private int PageSize => Mathf.Clamp(choicesPerPage, 2, 6);
         private static bool Choice(PhysicalActionControl c)
-            => c.Kind == PhysicalActionControlKind.StageAction ||
-               c.Kind == PhysicalActionControlKind.StageAttackVariant;
+            => c.Kind == PhysicalActionControlKind.StageAction;
 
         private void EnsureCanvas()
         {
@@ -442,6 +462,9 @@ namespace StrikeKings.Presentation
             headerText = Label(panel, 24, 32);
             headerText.fontStyle = FontStyle.Bold;
             detailText = Label(panel, 17, 48);
+            detailText.resizeTextForBestFit = true;
+            detailText.resizeTextMinSize = 12;
+            detailText.resizeTextMaxSize = 17;
             rows = Rect("Actions", panel);
             Vertical(rows, 6);
             // A nested layout group supplies preferred height to the panel.
@@ -504,7 +527,7 @@ namespace StrikeKings.Presentation
             int maxPage = Math.Max(0, (choices.Length - 1) / PageSize);
             page = Mathf.Clamp(page, 0, maxPage);
             foreach (var c in choices.Skip(page * PageSize).Take(PageSize))
-                Button(c.Label, c.Selected, mouse => TryInvoke(c, mouse), c.Kind == PhysicalActionControlKind.StageAttackVariant ? 64 : 48);
+                Button(c.Label, c.Selected, mouse => TryInvoke(c, mouse), 48);
             var snapshot = controls;
             if (page > 0) Button("Previous choices", false, mouse => ChangePage(snapshot, -1, mouse), 32);
             if (page < maxPage) Button("More choices  " + (page + 1) + "/" + (maxPage + 1),

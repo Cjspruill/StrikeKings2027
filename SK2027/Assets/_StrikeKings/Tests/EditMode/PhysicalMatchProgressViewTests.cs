@@ -85,10 +85,12 @@ public sealed class PhysicalMatchProgressViewTests
             return frame;
         }
 
-        public void Tick()
+        public void Tick() => TickAt(now);
+
+        public void TickAt(double time)
         {
-            Assert.That(Host.AdvanceFrame(now), Is.True, Host.LastError);
-            now += 0.03125d;
+            Assert.That(Host.AdvanceFrame(time), Is.True, Host.LastError);
+            now = time + 0.03125d;
         }
 
         public PresentationDecisionBinding AwaitRevealed()
@@ -253,5 +255,157 @@ public sealed class PhysicalMatchProgressViewTests
         Assert.That(s.View.CurrentProgress.RoundNumber, Is.EqualTo(fresh.Board.RoundNumber));
         Assert.That(s.View.CurrentProgress.TurnNumber, Is.EqualTo(fresh.Board.TurnNumber));
     }
+    [Test]
+    public void ClockProjectionUsesOnlyCapturedAuthoritativeTimeAndUpdatesExistingCanvas()
+    {
+        using var s = new Scope(claim: true);
+        s.StartQuiet();
+        var beforeEnrollment = s.Capture();
+        var canvas = s.View.ScreenCanvas;
+        Assert.That(beforeEnrollment.TurnClock, Is.Null);
+        Assert.That(s.View.CurrentProgress.Clock, Is.Null);
+
+        Text TimeLabel() => canvas.GetComponentsInChildren<Text>(true)
+            .Single(t => t.gameObject.name == "Turn clock time");
+        Text StatusLabel() => canvas.GetComponentsInChildren<Text>(true)
+            .Single(t => t.gameObject.name == "Turn clock status");
+
+        Assert.That(TimeLabel().gameObject.activeInHierarchy, Is.False);
+        s.TickAt(100d);
+        var covered = s.Capture();
+        Assert.That(covered.TurnClock.Value.State, Is.EqualTo(TurnClockState.Paused));
+        Assert.That(s.View.CurrentProgress.Clock.TimeText, Is.EqualTo("01:00"));
+        Assert.That(StatusLabel().text, Is.EqualTo("Paused · Pass control"));
+        Assert.That(TimeLabel().gameObject.activeInHierarchy, Is.True);
+        Assert.That(s.View.ScreenCanvas, Is.SameAs(canvas));
+        Assert.That(s.Driver.TryRevealPointer(s.Driver.CurrentDecision, s.Mouse), Is.True);
+        s.Capture();
+        Assert.That(s.View.CurrentProgress.Clock.Tone, Is.EqualTo(TurnClockDisplayTone.Normal));
+        Assert.That(TimeLabel().text, Is.EqualTo("01:00"));
+        Assert.That(StatusLabel().text, Is.EqualTo("Turn time"));
+        Assert.That(covered.TurnClock.Value.State, Is.EqualTo(TurnClockState.Paused));
+
+        s.TickAt(145d);
+        var low = s.Capture();
+        Assert.That(low.TurnClock.Value.RemainingSeconds, Is.EqualTo(15d));
+        Assert.That(TimeLabel().text, Is.EqualTo("00:15"));
+        Assert.That(StatusLabel().text, Is.EqualTo("Low time"));
+        Assert.That(s.View.CurrentProgress.Clock.Tone, Is.EqualTo(TurnClockDisplayTone.Warning));
+        var warningColor = TimeLabel().color;
+
+        s.TickAt(155d);
+        s.Capture();
+        Assert.That(TimeLabel().text, Is.EqualTo("00:05"));
+        Assert.That(StatusLabel().text, Is.EqualTo("Time running out"));
+        Assert.That(s.View.CurrentProgress.Clock.Tone, Is.EqualTo(TurnClockDisplayTone.Critical));
+        Assert.That(TimeLabel().color, Is.Not.EqualTo(warningColor));
+
+        s.TickAt(159.75d);
+        s.Capture();
+        Assert.That(TimeLabel().text, Is.EqualTo("00:01"));
+        var hostTicks = s.Host.FrameTickCount;
+        var events = s.Host.OwnedSession.Session.Controller.GameplayEventCount;
+        var clockAtCapture = s.Host.CurrentTurnClock.Value;
+        s.Capture();
+        Assert.That(s.View.RefreshNow(), Is.True);
+        Assert.That(s.Host.FrameTickCount, Is.EqualTo(hostTicks));
+        Assert.That(s.Host.OwnedSession.Session.Controller.GameplayEventCount, Is.EqualTo(events));
+        Assert.That(s.Host.CurrentTurnClock.Value, Is.EqualTo(clockAtCapture));
+        Assert.That(TimeLabel().text, Is.EqualTo("00:01"));
+
+        s.TickAt(160d);
+        var expired = s.Capture();
+        Assert.That(expired.TurnClock.Value.HasExpired, Is.True);
+        Assert.That(TimeLabel().text, Is.EqualTo("00:00"));
+        Assert.That(StatusLabel().text, Is.EqualTo("Turn expired"));
+        Assert.That(s.View.CurrentProgress.Clock.Tone, Is.EqualTo(TurnClockDisplayTone.Expired));
+        Assert.That(s.View.CurrentProgress.Phase, Is.EqualTo(MatchPhase.EnergyPlacement));
+        Assert.That(s.View.ScreenCanvas, Is.SameAs(canvas));
+        Assert.That(canvas.GetComponentsInChildren<Graphic>(true).Any(g => g.raycastTarget), Is.False);
+        Assert.That(low.TurnClock.Value.RemainingSeconds, Is.EqualTo(15d));
+
+        // The mandatory draw may have introduced a Special; remove only
+        // those fixture cards to isolate normal timeout progression.
+        var controller = s.Host.OwnedSession.Session.Controller;
+        var owner = controller.ActivePlayer;
+        foreach (var special in owner.GetCardsInZone(CardZone.Hand)
+            .Where(c => c.CardType == CardType.Special).ToArray())
+            Assert.That(controller.ZoneManager.TryTransferCard(
+                special.InstanceId, CardZone.Hand, CardZone.DiscardPile), Is.True);
+
+        int oldTurn = controller.TurnNumber;
+        for (int i = 0; i < 6 && controller.TurnNumber == oldTurn; i++)
+        {
+            s.TickAt(160d);
+            s.Capture();
+        }
+        Assert.That(controller.TurnNumber, Is.EqualTo(oldTurn + 1));
+        Assert.That(s.View.CurrentProgress.Clock.TimeText, Is.EqualTo("01:00"));
+        Assert.That(s.View.CurrentProgress.Clock.StatusText, Is.EqualTo("Paused · Pass control"));
+        Assert.That(s.View.CurrentProgress.Clock.Tone, Is.EqualTo(TurnClockDisplayTone.Paused));
+    }
+
+    [Test]
+    public void TerminalCaptureHidesClockAndRematchCannotInheritOldCountdown()
+    {
+        using var s = new Scope(claim: true);
+        s.StartQuiet();
+        s.AwaitRevealed();
+        s.TickAt(110d);
+        var previous = s.Capture();
+        Assert.That(s.View.CurrentProgress.Clock.TimeText, Is.EqualTo("00:50"));
+
+        Assert.That(s.Host.OwnedSession.Session.Controller.AbortMatch().Success, Is.True);
+        var terminal = s.Capture();
+        Assert.That(terminal.Board.Status, Is.EqualTo(MatchStatus.Aborted));
+        Assert.That(terminal.TurnClock, Is.Null);
+        Assert.That(s.View.CurrentProgress.Clock, Is.Null);
+        Assert.That(s.View.CurrentProgress.DetailText, Is.EqualTo("Match aborted"));
+        var terminalTime = s.View.ScreenCanvas.GetComponentsInChildren<Text>(true)
+            .Single(t => t.gameObject.name == "Turn clock time");
+        Assert.That(terminalTime.text, Is.Empty);
+        Assert.That(terminalTime.gameObject.activeInHierarchy, Is.False);
+
+        Assert.That(s.Host.TryStopMatch(), Is.True, s.Host.LastError);
+        s.StartQuiet();
+        var rematch = s.Capture();
+        Assert.That(rematch.Board.MatchId, Is.Not.EqualTo(previous.Board.MatchId));
+        Assert.That(rematch.TurnClock, Is.Null);
+        s.TickAt(120d);
+        s.Capture();
+        Assert.That(s.View.CurrentProgress.Clock.TimeText, Is.EqualTo("01:00"));
+        Assert.That(s.View.CurrentProgress.Clock.Tone, Is.EqualTo(TurnClockDisplayTone.Paused));
+    }
+
+    [Test]
+    public void FrameAndProgressRejectClockFromWrongTurnOwnerOrMatch()
+    {
+        using var s = new Scope();
+        s.Start();
+        var frame = s.Capture();
+        var board = frame.Board;
+        int owner = board.ActivePlayerId.Value;
+        int wrong = owner == board.PlayerOne.PlayerId ? board.PlayerTwo.PlayerId : board.PlayerOne.PlayerId;
+        var foreign = new TurnClockSnapshot(Guid.NewGuid(), board.TurnNumber, owner,
+            10d, TurnClockState.Running, TurnClockPauseReason.None, 100d);
+        var priorTurn = new TurnClockSnapshot(board.MatchId, board.TurnNumber + 1, owner,
+            10d, TurnClockState.Running, TurnClockPauseReason.None, 100d);
+        var foreignOwner = new TurnClockSnapshot(board.MatchId, board.TurnNumber, wrong,
+            10d, TurnClockState.Running, TurnClockPauseReason.None, 100d);
+        var matching = new TurnClockSnapshot(board.MatchId, board.TurnNumber, owner,
+            10d, TurnClockState.Running, TurnClockPauseReason.None, 100d);
+        Assert.That(TurnClockDisplay.FilterForBoard(board, matching), Is.EqualTo(matching));
+        Assert.That(TurnClockDisplay.FilterForBoard(board, null), Is.Null);
+        foreach (var clock in new[] { foreign, priorTurn, foreignOwner })
+        {
+            // Exercise the shared production filter, not internal constructors
+            // outside the presentation assembly.
+            var filtered = TurnClockDisplay.FilterForBoard(board, clock);
+            Assert.That(filtered, Is.Null);
+            Assert.That(TurnClockDisplay.Create(board.MatchId, board.TurnNumber,
+                board.Status, filtered), Is.Null);
+        }
+    }
+
 }
 #endif

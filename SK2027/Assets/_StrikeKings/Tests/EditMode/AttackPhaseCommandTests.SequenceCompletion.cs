@@ -98,7 +98,8 @@ public partial class AttackPhaseCommandTests
     {
         var session = CreateCommittedCommandSequence(
             attackCount: 2,
-            energyCount: 1);
+            energyCount: 2);
+        Assert.That(playerOne.ResourceResolver.TrySpendEnergy(1).Success, Is.True);
 
         var first = ResolveCommandAttempt(session, 0);
 

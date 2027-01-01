@@ -156,7 +156,7 @@ public partial class MatchEffectAttackCostIntegrationTests
     [TestCase(AIDifficulty.Easy)]
     [TestCase(AIDifficulty.Medium)]
     [TestCase(AIDifficulty.Hard)]
-    public void LegalEnumeration_AllOrderedAttacksAndDualTiersWithoutDifficultyLimits(
+    public void LegalEnumeration_AllNondecreasingAttacksAndDualTiersWithoutDifficultyLimits(
         AIDifficulty difficulty)
     {
         using var catalog = new EffectCatalogTestFixture();
@@ -178,18 +178,35 @@ public partial class MatchEffectAttackCostIntegrationTests
         var set = provider.GetLegalActions(owner.PlayerId, context);
         var attacks = EnumerationAttacks(set);
         Assert.That(attacks.Count(command => command.AttackSequence.Count == 1), Is.EqualTo(4));
-        Assert.That(attacks.Count(command => command.AttackSequence.Count == 2), Is.EqualTo(10));
-        Assert.That(attacks.Count(command => command.AttackSequence.Count == 3), Is.EqualTo(12));
-        Assert.That(attacks.Select(EnumerationAttackKey).Distinct().Count(), Is.EqualTo(26));
+        Assert.That(attacks.Count(command => command.AttackSequence.Count == 2), Is.EqualTo(6));
+        Assert.That(attacks.Count(command => command.AttackSequence.Count == 3), Is.EqualTo(3));
+        Assert.That(attacks.Select(EnumerationAttackKey).Distinct().Count(), Is.EqualTo(13));
         Assert.That(attacks.All(command => command.AttackSequence.Selections
             .Select(selection => selection.CardInstanceId).Distinct().Count() ==
                 command.AttackSequence.Count), Is.True);
         Assert.That(attacks.All(command => command.AttackSequence.Selections
             .All(selection => !selection.RequestsTierSubstitution)), Is.True);
 
-        // A reverse, non-linking order is still a legal declaration.
-        Assert.That(attacks.Any(command => command.AttackSequence.Selections
-            .Select(selection => selection.CardInstanceId).SequenceEqual(new[] { c, b, a })), Is.True);
+        // Compare exact payloads. Equal-tier orders remain legal.
+        string Key(params AttackSelection[] selections) => string.Join("|",
+            selections.Select(selection => $"{selection.CardInstanceId}:{(int)selection.AssignedTier}:{selection.RequestsTierSubstitution}"));
+        var a1 = new AttackSelection(a, AttackTier.Tier1);
+        var a2 = new AttackSelection(a, AttackTier.Tier2);
+        var b2 = new AttackSelection(b, AttackTier.Tier2);
+        var c3 = new AttackSelection(c, AttackTier.Tier3);
+        var expected = new[]
+        {
+            Key(a1), Key(a2), Key(b2), Key(c3),
+            Key(a1, b2), Key(a2, b2), Key(b2, a2),
+            Key(a1, c3), Key(a2, c3), Key(b2, c3),
+            Key(a1, b2, c3), Key(a2, b2, c3), Key(b2, a2, c3)
+        };
+        Assert.That(attacks.Select(EnumerationAttackKey), Is.EquivalentTo(expected));
+
+        var reverse = GameCommand.DeclareAttackSequence(Guid.NewGuid(), owner.PlayerId,
+            context, controller.Match.GetOpponent(owner.PlayerId).PlayerId,
+            new AttackSequenceSelection(new[] { c3, b2, a1 }));
+        Assert.That(provider.IsLegal(reverse, context), Is.False);
 
         var second = provider.GetLegalActions(owner.PlayerId, context);
         Assert.That(EnumerationAttacks(second).Select(EnumerationAttackKey),
@@ -202,26 +219,89 @@ public partial class MatchEffectAttackCostIntegrationTests
     }
 
     [Test]
-    public void LegalEnumeration_OnlyFirstAttackCostMustBeAffordableAtDeclaration()
+    public void LegalEnumeration_ForgedDescendingCommandCannotReachCommitment()
     {
         using var catalog = new EffectCatalogTestFixture();
         using var controller = StartEnumerationMatch(catalog);
         var owner = EnterReactionAuthorityAttackPhase(controller);
         ClearEnumerationHand(controller, owner);
+        var preparation = PrepareSequence(controller, owner, 0, AttackTier.Tier1, AttackTier.Tier3);
+        int a = preparation.Selections[0].CardInstanceId;
+        int b = preparation.Selections[1].CardInstanceId;
+        ConfigureEnumerationAttack(controller, a, AttackTier.Tier1);
+        ConfigureEnumerationAttack(controller, b, AttackTier.Tier3);
+        var processor = controller.ParticipantCommands;
+        Assert.That(processor.RefreshDecision(102d), Is.True);
+        var decision = CaptureParticipantDecision(processor, owner.PlayerId);
+        var invalid = GameCommand.DeclareAttackSequence(Guid.NewGuid(), owner.PlayerId,
+            decision.Context, controller.Match.GetOpponent(owner.PlayerId).PlayerId,
+            new AttackSequenceSelection(new[]
+            {
+                new AttackSelection(b, AttackTier.Tier3),
+                new AttackSelection(a, AttackTier.Tier1)
+            }));
+        int energy = owner.Energy.AvailableEnergy;
+        int hand = owner.HandCount;
+        var eventCount = controller.GameplayEventCount;
+        var result = processor.Submit(owner.PlayerId, invalid, 102d);
+        Assert.That(result.Outcome, Is.EqualTo(CommandProcessingOutcome.IllegalAction));
+        Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
+        Assert.That(controller.IsResolving, Is.False);
+        Assert.That(controller.HasPendingReactionDecision, Is.False);
+        Assert.That(controller.CurrentPhase, Is.EqualTo(MatchPhase.Attack));
+        Assert.That(controller.GameplayEventCount, Is.EqualTo(eventCount));
+        Assert.That(owner.HandCount, Is.EqualTo(hand));
+        Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(energy));
+        Assert.That(controller.ZoneManager.GetZone(a), Is.EqualTo(CardZone.Hand));
+        Assert.That(controller.ZoneManager.GetZone(b), Is.EqualTo(CardZone.Hand));
+    }
+
+    [Test]
+    public void LegalEnumeration_RejectsCumulativeOverBudgetPayload()
+    {
+        using var catalog = new EffectCatalogTestFixture();
+        using var controller = StartEnumerationMatch(catalog);
+        var owner = EnterReactionAuthorityAttackPhase(controller);
+        ClearEnumerationHand(controller, owner);
+        PrepareEnergy(controller, owner, 3);
 
         var preparation = PrepareSequence(controller, owner, 0, AttackTier.Tier1, AttackTier.Tier2);
-        int cheap = preparation.Selections[0].CardInstanceId;
-        int expensive = preparation.Selections[1].CardInstanceId;
-        ConfigureEnumerationAttack(controller, cheap, AttackTier.Tier1);
-        ConfigureEnumerationAttack(controller, expensive, AttackTier.Tier2, 9);
+        int a = preparation.Selections[0].CardInstanceId;
+        int b = preparation.Selections[1].CardInstanceId;
+        ConfigureEnumerationAttack(controller, a, AttackTier.Tier1, 2);
+        ConfigureEnumerationAttack(controller, b, AttackTier.Tier2, 2);
 
         var provider = new LegalActionProvider(controller, LegalActionMatchId);
-        var attacks = EnumerationAttacks(provider.GetLegalActions(owner.PlayerId, LegalContext(controller)));
+        var context = LegalContext(controller);
+        var attacks = EnumerationAttacks(provider.GetLegalActions(owner.PlayerId, context));
         Assert.That(attacks.Length, Is.EqualTo(2));
-        Assert.That(attacks.All(command =>
-            command.AttackSequence.Selections[0].CardInstanceId == cheap), Is.True);
-        Assert.That(attacks.Any(command => command.AttackSequence.Count == 2 &&
-            command.AttackSequence.Selections[1].CardInstanceId == expensive), Is.True);
+        Assert.That(attacks.All(command => command.AttackSequence.Count == 1), Is.True);
+        var forged = GameCommand.DeclareAttackSequence(Guid.NewGuid(), owner.PlayerId,
+            context, controller.Match.GetOpponent(owner.PlayerId).PlayerId, preparation);
+        Assert.That(provider.IsLegal(forged, context), Is.False);
+
+        var processor = controller.ParticipantCommands;
+        Assert.That(processor.RefreshDecision(102d), Is.True);
+        var decision = CaptureParticipantDecision(processor, owner.PlayerId);
+        var invalid = GameCommand.DeclareAttackSequence(Guid.NewGuid(), owner.PlayerId,
+            decision.Context, controller.Match.GetOpponent(owner.PlayerId).PlayerId, preparation);
+        var eventCount = controller.GameplayEventCount;
+        Assert.That(processor.Submit(owner.PlayerId, invalid, 102d).Outcome,
+            Is.EqualTo(CommandProcessingOutcome.IllegalAction));
+        Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
+        Assert.That(controller.IsResolving, Is.False);
+        Assert.That(controller.GameplayEventCount, Is.EqualTo(eventCount));
+        Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(3));
+        Assert.That(controller.ZoneManager.GetZone(a), Is.EqualTo(CardZone.Hand));
+        Assert.That(controller.ZoneManager.GetZone(b), Is.EqualTo(CardZone.Hand));
+
+        // Re-evaluate against current authoritative values; exactly affordable
+        // becomes legal without changing physical energy or committing cards.
+        ConfigureEnumerationAttack(controller, b, AttackTier.Tier2, 1);
+        var affordable = EnumerationAttacks(provider.GetLegalActions(owner.PlayerId,
+            LegalContext(controller, 2)));
+        Assert.That(affordable.Any(command => command.AttackSequence.Count == 2), Is.True);
+        Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(3));
     }
 
     [Test]

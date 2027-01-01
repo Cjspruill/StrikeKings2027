@@ -23,6 +23,7 @@ public sealed class PhysicalCombatActionViewTests
         public PhysicalHandInteractionView Interaction { get; private set; }
         public PhysicalCombatActionView Combat { get; private set; }
         private EnergyCardData energy;
+        private AttackCardData flexibleAttack;
         public ReleaseMatchContent Content { get; private set; }
         public Keyboard Keyboard { get; private set; }
         public Mouse Mouse { get; private set; }
@@ -55,18 +56,21 @@ public sealed class PhysicalCombatActionViewTests
             catch { Dispose(); throw; }
         }
 
-        public void StartQuiet()
+        public void StartQuiet(bool pve = false)
         {
             // Same naturally quiet opening strategy as the verified Phase 12/13.2 fixtures.
             for (int seed = 0; seed < 128; seed++)
             {
-                var options = new ReleaseSceneLaunchOptions(MatchMode.LocalPlayerVsPlayer,
-                    MatchInputScheme.SharedKeyboardMouse, AIDifficulty.None, seed,
+                var options = new ReleaseSceneLaunchOptions(
+                    pve ? MatchMode.PlayerVsAI : MatchMode.LocalPlayerVsPlayer,
+                    pve ? MatchInputScheme.KeyboardMouse : MatchInputScheme.SharedKeyboardMouse,
+                    pve ? AIDifficulty.Easy : AIDifficulty.None, seed,
                     "fighter_abraxas", "fighter_bones", 0, 12, 34);
                 Assert.That(Host.TryStartMatch(Content, options), Is.True, Host.LastError);
                 var controller = Host.OwnedSession.Session.Controller;
                 var hand = controller.ActivePlayer.GetCardsInZone(CardZone.Hand);
-                if (!hand.Any(c => c.CardType == CardType.Special) &&
+                if ((!pve || ReferenceEquals(controller.ActivePlayer, controller.PlayerOne)) &&
+                    !hand.Any(c => c.CardType == CardType.Special) &&
                     hand.Any(c => c.CardType == CardType.Energy) &&
                     hand.Any(c => c.CardType == CardType.Attack)) break;
                 Assert.That(Host.TryStopMatch(), Is.True, Host.LastError);
@@ -75,10 +79,12 @@ public sealed class PhysicalCombatActionViewTests
             Assert.That(Host.TryBindPhysicalInput(Keyboard, Mouse, null, null), Is.True, Host.LastError);
         }
 
-        public void Tick()
+        public void Tick() => TickAt(now);
+
+        public void TickAt(double time)
         {
-            Assert.That(Host.AdvanceFrame(now), Is.True, Host.LastError);
-            now += 0.03125d;
+            Assert.That(Host.AdvanceFrame(time), Is.True, Host.LastError);
+            now = time + 0.03125d;
         }
 
         public void Capture()
@@ -129,6 +135,27 @@ public sealed class PhysicalCombatActionViewTests
             var id = new PresentationCardIdentity(second.Lifetime.MatchId.Value, action.CardInstanceId.Value);
             Assert.That(Interaction.TryGetCardInteraction(id, out var token), Is.True);
             return token;
+        }
+
+        public int RegisterFlexibleAttack()
+        {
+            // Fixture-owned temporary card only. Never change release assets.
+            flexibleAttack = ScriptableObject.CreateInstance<AttackCardData>();
+            var definition = new SerializedObject(flexibleAttack);
+            definition.FindProperty("cardId").stringValue = "test_canonical_flexible";
+            definition.FindProperty("displayName").stringValue = "Flexible Test Attack";
+            definition.FindProperty("energyCost").intValue = 0;
+            definition.FindProperty("eligibleTiers").intValue = (int)(
+                AttackTier.Tier1 | AttackTier.Tier2 | AttackTier.Tier3);
+            definition.FindProperty("accuracy").intValue = 0;
+            definition.FindProperty("damage").intValue = 1;
+            definition.FindProperty("finisherType").intValue = (int)FinisherType.None;
+            definition.ApplyModifiedPropertiesWithoutUndo();
+            var controller = Host.OwnedSession.Session.Controller;
+            int id = int.MaxValue - 200;
+            controller.ZoneManager.RegisterCard(new CardInstance(id,
+                controller.ActivePlayer.PlayerId, flexibleAttack), CardZone.Hand);
+            return id;
         }
 
         public PresentationDecisionBinding Attack()
@@ -190,9 +217,11 @@ public sealed class PhysicalCombatActionViewTests
             var offer = Driver.RevealedDecision(decision).Actions
                 .Where(a => a.Type == GameCommandType.DeclareAttackSequence)
                 .OrderByDescending(a => a.AttackSelections.Count).First();
-            foreach (var selection in offer.AttackSelections)
+            foreach (var selection in offer.AttackSelections.Reverse())
                 Assert.That(Interaction.TryClick(Token(decision, selection.CardInstanceId), Mouse), Is.True);
-            return offer;
+            Assert.That(Combat.SelectionChronology, Is.EqualTo(offer.AttackSelections.Reverse()
+                .Select(s => s.CardInstanceId)));
+            return Driver.RevealedDecision(decision).Actions.Single(a => a.Index == Combat.CanonicalActionIndex);
         }
 
         public PhysicalCardView Card(PhysicalHandCardInteraction token)
@@ -239,6 +268,7 @@ public sealed class PhysicalCombatActionViewTests
                 if (Layout != null) UnityEngine.Object.DestroyImmediate(Layout.gameObject);
                 if (Template != null) UnityEngine.Object.DestroyImmediate(Template.gameObject);
                 if (energy != null) UnityEngine.Object.DestroyImmediate(energy);
+                if (flexibleAttack != null) UnityEngine.Object.DestroyImmediate(flexibleAttack);
             }
             finally { input.TearDown(); }
         }
@@ -296,30 +326,32 @@ public sealed class PhysicalCombatActionViewTests
         }
         Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
         Assert.That(s.Host.FrameInputDispatchCount, Is.EqualTo(count));
-        Assert.That(s.Combat.CanConfirm, Is.False);
+        Assert.That(s.Combat.CanConfirm, Is.True);
+        Assert.That(s.Combat.CompleteActionIndices, Is.EqualTo(new[] { offer.Index }));
+        for (int i = 1; i < offer.AttackSelections.Count; i++)
+            Assert.That((int)offer.AttackSelections[i].AssignedTier,
+                Is.GreaterThanOrEqualTo((int)offer.AttackSelections[i-1].AssignedTier));
     }
 
     [Test]
-    public void StageThenConfirm_OnlyHostTickSubmits()
+    public void OneConfirm_OnlyHostTickSubmits()
     {
         using var s = new Scope();
         s.StartQuiet();
         var decision = s.Attack();
-        var offer = s.Compose(decision);
+        s.Compose(decision);
         var binding = s.Combat.CurrentBinding;
         var count = s.Host.FrameInputDispatchCount;
-        Assert.That(s.Combat.TryStage(binding, -1, s.Mouse), Is.False);
-        Assert.That(s.Combat.TryConfirm(binding, s.Mouse), Is.False);
-        Assert.That(s.Combat.TryStage(binding, offer.Index, s.Mouse), Is.True);
-        Assert.That(s.Combat.StagedActionIndex, Is.EqualTo(offer.Index));
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
         Assert.That(s.Combat.CanConfirm, Is.True);
         Assert.That(s.Combat.TryConfirm(binding, s.Mouse), Is.True);
+        Assert.That(s.Driver.IsSubmissionQueued(decision), Is.True);
         Assert.That(s.Combat.TryUndo(binding, s.Mouse), Is.False);
         Assert.That(s.Combat.TryConfirm(binding, s.Mouse), Is.False);
         Assert.That(s.Host.FrameInputDispatchCount, Is.EqualTo(count));
         s.Tick();
         Assert.That(s.Host.FrameInputDispatchCount, Is.EqualTo(count + 1));
-        Assert.That(s.Combat.TryStage(binding, offer.Index, s.Mouse), Is.False);
+        Assert.That(s.Combat.TryConfirm(binding, s.Mouse), Is.False);
     }
 
     [Test]
@@ -330,7 +362,7 @@ public sealed class PhysicalCombatActionViewTests
         var decision = s.Attack();
         var offer = s.Compose(decision);
         var binding = s.Combat.CurrentBinding;
-        Assert.That(s.Combat.TryStage(binding, offer.Index, s.Mouse), Is.True);
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
         Assert.That(s.Combat.TryCancel(binding, s.Mouse), Is.True);
         Assert.That(s.Combat.OrderedCardIds, Is.Empty);
         Assert.That(s.Driver.IsSelectionReady(decision), Is.False);
@@ -340,7 +372,7 @@ public sealed class PhysicalCombatActionViewTests
     }
 
     [Test]
-    public void ExternalStageIsObservedAndDisabledComponentRestoresGeometry()
+    public void ExternalStageCannotRebuildDraftOrBypassPhysicalConfirmation()
     {
         using var s = new Scope();
         s.StartQuiet();
@@ -348,9 +380,14 @@ public sealed class PhysicalCombatActionViewTests
         var offer = s.Driver.RevealedDecision(decision).Actions.First(a =>
             a.Type == GameCommandType.DeclareAttackSequence);
         var first = s.Token(decision, offer.AttackSelections[0].CardInstanceId);
-        Assert.That(s.Interaction.TryStageAction(first, offer.Index, s.Mouse), Is.True);
+        Assert.That(s.Interaction.TryStageAction(first, offer.Index, s.Mouse), Is.False);
+        // Simulate staging by the separate legacy input interface.
+        Assert.That(s.Driver.TrySelectPointerAction(decision, offer.Index, s.Mouse), Is.True);
         Assert.That(s.Combat.RefreshNow(), Is.True);
-        Assert.That(s.Combat.OrderedCardIds, Is.EqualTo(offer.AttackSelections.Select(a => a.CardInstanceId)));
+        Assert.That(s.Combat.OrderedCardIds, Is.Empty);
+        Assert.That(s.Combat.CanConfirm, Is.False);
+        Assert.That(s.Interaction.TryConfirmSelection(decision, s.Mouse), Is.False);
+        Assert.That(s.Combat.TryConfirm(s.Combat.CurrentBinding, s.Mouse), Is.False);
         var old = s.Combat.CurrentBinding;
         // Test the explicit owner boundary in Edit Mode; OnDisable uses
         // the same cleanup when Unity dispatches the lifecycle message.
@@ -365,6 +402,7 @@ public sealed class PhysicalCombatActionViewTests
         Assert.That(s.Combat.enabled, Is.True);
         Assert.That(s.Combat.RefreshNow(), Is.True);
         Assert.That(s.Combat.TryCancel(old, s.Mouse), Is.False);
+        Assert.That(s.Combat.OrderedCardIds, Is.Empty);
         Assert.That(s.Combat.TryCancel(s.Combat.CurrentBinding, s.Mouse), Is.True);
     }
 
@@ -378,7 +416,7 @@ public sealed class PhysicalCombatActionViewTests
         var oldCombat = s.Combat.CurrentBinding;
         var token = s.Token(decision, offer.AttackSelections[0].CardInstanceId);
         var card = s.Card(token);
-        Assert.That(s.Combat.TryStage(oldCombat, offer.Index, s.Mouse), Is.True);
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
         Assert.That(s.Layout.TryGetAnchor(TabletopAnchorRole.Combat, out var combatAnchor), Is.True);
         Assert.That(card.transform.parent, Is.SameAs(combatAnchor));
 
@@ -390,15 +428,81 @@ public sealed class PhysicalCombatActionViewTests
         Assert.That(card.HandHitTargetEnabled, Is.False);
         Assert.That(s.Interaction.TryClick(token, s.Mouse), Is.False);
         Assert.That(s.Combat.TryCancel(oldCombat, s.Mouse), Is.False);
-        Assert.That(s.Driver.SelectedActionIndex(decision), Is.EqualTo(offer.Index));
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
 
         s.Interaction.SetPresentationEnabled(true);
         Assert.That(s.Interaction.RefreshNow(), Is.True);
         Assert.That(s.Combat.RefreshNow(), Is.True);
         Assert.That(s.Interaction.TryClick(token, s.Mouse), Is.False);
         Assert.That(s.Combat.TryCancel(oldCombat, s.Mouse), Is.False);
-        Assert.That(s.Combat.StagedActionIndex, Is.EqualTo(offer.Index));
-        Assert.That(s.Combat.TryCancel(s.Combat.CurrentBinding, s.Mouse), Is.True);
+        Assert.That(s.Combat.OrderedCardIds, Is.Empty);
+        Assert.That(s.Combat.CanConfirm, Is.False);
+        Assert.That(s.Combat.ReservedEnergy, Is.Zero);
+        Assert.That(s.Combat.RunningEnergy, Is.EqualTo(s.Combat.PlacedEnergy));
+    }
+
+    [Test]
+    public void PreviewReservesExactPrintedBudgetWithoutSpendingOrCommitting()
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        var decision = s.Attack();
+        var source = s.Driver.RevealedDecision(decision);
+        var owner = s.Host.OwnedSession.Session.Controller.ActivePlayer;
+        int energy = owner.Energy.AvailableEnergy;
+        int hand = owner.HandCount;
+        var offer = s.Compose(decision);
+        var costs = offer.AttackSelections.Select(a =>
+            source.OwnHand.Single(c => c.InstanceId == a.CardInstanceId).PrintedEnergyCost.Value).ToArray();
+        long required = AttackSequenceEnergyEvaluator.Evaluate(costs, energy).RequiredEnergy;
+        Assert.That(s.Combat.PlacedEnergy, Is.EqualTo(energy));
+        Assert.That(s.Combat.ReservedEnergy, Is.EqualTo(required));
+        Assert.That(s.Combat.RunningEnergy, Is.EqualTo(energy - required));
+        Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(energy));
+        Assert.That(owner.HandCount, Is.EqualTo(hand));
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
+        var first = s.Combat.SelectionChronology[0];
+        Assert.That(s.Interaction.TryClick(s.Token(decision, first), s.Mouse), Is.True);
+        Assert.That(s.Combat.SelectionChronology, Has.No.Member(first));
+        Assert.That(s.Combat.SelectionChronology.Count, Is.EqualTo(offer.AttackSelections.Count-1));
+        Assert.That(s.Combat.ReservedEnergy, Is.EqualTo(required - costs[Array.IndexOf(
+            offer.AttackSelections.Select(a => a.CardInstanceId).ToArray(), first)]));
+        Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(energy));
+        Assert.That(owner.HandCount, Is.EqualTo(hand));
+    }
+
+    [Test]
+    public void SceneProjectionAndBridgeKeepCanonicalAuthorityIndices()
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        int id = s.RegisterFlexibleAttack();
+        var decision = s.Attack();
+        var source = s.Driver.RevealedDecision(decision);
+        var controller = s.Host.OwnedSession.Session.Controller;
+        Assert.That(controller.ParticipantCommands.TryGetDecisionSnapshot(decision.PlayerId,
+            out var raw), Is.True);
+
+        var singles = raw.LegalActions.Commands.Select((command, index) => new { command, index })
+            .Where(x => x.command.Type == GameCommandType.DeclareAttackSequence &&
+                x.command.AttackSequence.Count == 1 &&
+                x.command.AttackSequence.Selections[0].CardInstanceId == id).ToArray();
+        Assert.That(singles.Length, Is.EqualTo(3));
+        int valid = singles.Single(x => x.command.AttackSequence.Selections[0].AssignedTier ==
+            AttackTier.Tier1).index;
+        int rejected = singles.Single(x => x.command.AttackSequence.Selections[0].AssignedTier ==
+            AttackTier.Tier3).index;
+        Assert.That(source.Actions.Where(a => a.Type == GameCommandType.DeclareAttackSequence &&
+            a.AttackSelections.Count == 1 && a.AttackSelections[0].CardInstanceId == id)
+            .Select(a => a.Index), Is.EqualTo(new[] { valid }));
+        Assert.That(source.AttackComposition.Resolve(new[] { id }).ActionIndex, Is.EqualTo(valid));
+        Assert.That(s.Host.TrySelectAction(source, rejected), Is.False);
+        Assert.That(s.Host.CurrentDecision, Is.SameAs(source));
+        Assert.That(s.Interaction.TryClick(s.Token(decision, id), s.Mouse), Is.True);
+        Assert.That(s.Combat.CanonicalActionIndex, Is.EqualTo(valid));
+        Assert.That(s.Combat.CanConfirm, Is.True);
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
+        Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
     }
 
     [Test]
@@ -407,18 +511,123 @@ public sealed class PhysicalCombatActionViewTests
         using var s = new Scope();
         s.StartQuiet();
         var decision = s.Attack();
-        var offer = s.Compose(decision);
+        s.Compose(decision);
         var old = s.Combat.CurrentBinding;
         var other = InputSystem.AddDevice<Mouse>();
-        Assert.That(s.Combat.TryStage(old, offer.Index, other), Is.False);
+        Assert.That(s.Combat.TryConfirm(old, other), Is.False);
         Assert.That(s.Combat.TryUndo(old, other), Is.False);
         s.View.SetPrivateHandCovered(true);
         Assert.That(s.Combat.CurrentBinding, Is.Null);
         Assert.That(s.Combat.OrderedCardIds, Is.Empty);
-        Assert.That(s.Combat.TryStage(old, offer.Index, s.Mouse), Is.False);
+        Assert.That(s.Combat.TryConfirm(old, s.Mouse), Is.False);
         Assert.That(s.Combat.RefreshNow(), Is.False);
         Assert.That(s.Layout.TryGetAnchor(TabletopAnchorRole.Combat, out var combatAnchor), Is.True);
         Assert.That(combatAnchor.GetComponentsInChildren<PhysicalCardView>(true), Is.Empty);
     }
+    [Test]
+    public void LiveTurnClock_WaitsForPassControlAndResumesWithoutReset()
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        Assert.That(s.Host.CurrentTurnClock, Is.Null);
+        var covered = s.Await();
+        Assert.That(s.Driver.RequiresReveal(covered), Is.True);
+        var initial = s.Host.CurrentTurnClock.Value;
+        Assert.That(initial.State, Is.EqualTo(TurnClockState.Paused));
+        Assert.That(initial.PauseReasons, Is.EqualTo(TurnClockPauseReason.PassControl));
+        Assert.That(initial.RemainingSeconds, Is.EqualTo(60d));
+
+        s.TickAt(400d);
+        s.Capture();
+        Assert.That(s.Host.CurrentTurnClock.Value.RemainingSeconds, Is.EqualTo(60d));
+        covered = s.Driver.CurrentDecision;
+        Assert.That(s.Driver.TryRevealPointer(covered, s.Mouse), Is.True);
+        Assert.That(s.Host.CurrentTurnClock.Value.State, Is.EqualTo(TurnClockState.Running));
+        s.TickAt(410d);
+        s.Capture();
+        Assert.That(s.Host.CurrentTurnClock.Value.RemainingSeconds, Is.EqualTo(50d));
+        var retained = s.Host.CurrentDecision;
+
+        // Screen invalidation clears the reveal and exact displayed view.
+        s.Host.ClearDecisionPresentation();
+        Assert.That(s.Host.TryAcknowledgePassControl(retained), Is.False);
+        Assert.That(s.Host.CurrentTurnClock.Value.State, Is.EqualTo(TurnClockState.Paused));
+        s.TickAt(800d);
+        s.Capture();
+        Assert.That(s.Host.CurrentTurnClock.Value.RemainingSeconds, Is.EqualTo(50d));
+        Assert.That(s.Driver.RequiresReveal(s.Driver.CurrentDecision), Is.True);
+        Assert.That(s.Driver.TryRevealPointer(s.Driver.CurrentDecision, s.Mouse), Is.True);
+        s.TickAt(805d);
+        Assert.That(s.Host.CurrentTurnClock.Value.RemainingSeconds, Is.EqualTo(45d));
+        Assert.That(initial.RemainingSeconds, Is.EqualTo(60d)); // immutable observation
+    }
+
+    [Test]
+    public void LiveTurnClock_PveStartsRunningWithoutPassControl()
+    {
+        using var s = new Scope();
+        s.StartQuiet(pve: true);
+        var decision = s.Await();
+        Assert.That(s.Host.RequiresPassControl, Is.False);
+        Assert.That(s.Driver.RequiresReveal(decision), Is.False);
+        Assert.That(s.Host.CurrentTurnClock.Value.State, Is.EqualTo(TurnClockState.Running));
+        Assert.That(s.Host.CurrentTurnClock.Value.RemainingSeconds, Is.EqualTo(60d));
+        s.TickAt(120d);
+        Assert.That(s.Host.CurrentTurnClock.Value.RemainingSeconds, Is.EqualTo(40d));
+        s.TickAt(160d);
+        Assert.That(s.Host.CurrentTurnClock.Value.HasExpired, Is.True);
+        Assert.That(s.Host.Phase, Is.EqualTo(MatchPhase.EnergyPlacement));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LiveTurnClock_ExpirationRetiresPhysicalDraftAndQueuedConfirmation(bool queue)
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        var decision = s.Attack();
+        var offer = s.Compose(decision);
+        var old = s.Combat.CurrentBinding;
+        var token = s.Token(decision, offer.AttackSelections[0].CardInstanceId);
+        var card = s.Card(token);
+        var controller = s.Host.OwnedSession.Session.Controller;
+        var owner = controller.ActivePlayer;
+        int energy = owner.Energy.AvailableEnergy;
+        int handCount = owner.HandCount;
+        Assert.That(s.Layout.TryGetAnchor(TabletopAnchorRole.Combat, out var combatAnchor), Is.True);
+        Assert.That(card.transform.parent, Is.SameAs(combatAnchor));
+        Assert.That(s.Combat.CanConfirm, Is.True);
+        if (queue)
+            Assert.That(s.Combat.TryConfirm(old, s.Mouse), Is.True);
+
+        var clock = s.Host.CurrentTurnClock.Value;
+        Assert.That(clock.State, Is.EqualTo(TurnClockState.Running));
+        long dispatches = s.Host.FrameInputDispatchCount;
+        long ticks = s.Host.FrameTickCount;
+        s.TickAt(clock.CapturedAtSeconds.Value + clock.RemainingSeconds);
+        Assert.That(s.Host.CurrentTurnClock.Value.HasExpired, Is.True);
+        Assert.That(s.Host.FrameInputDispatchCount, Is.EqualTo(dispatches));
+        Assert.That(s.Host.FrameTickCount, Is.EqualTo(ticks + 1));
+        if (queue) Assert.That(s.Host.LastInputOutcome, Is.EqualTo("TurnExpired"));
+        Assert.That(s.Host.Phase, Is.EqualTo(MatchPhase.Cleanup));
+        Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
+        Assert.That(owner.Energy.AvailableEnergy, Is.EqualTo(energy));
+        Assert.That(owner.HandCount, Is.EqualTo(handCount));
+        foreach (var selected in offer.AttackSelections)
+            Assert.That(controller.ZoneManager.GetZone(selected.CardInstanceId), Is.EqualTo(CardZone.Hand));
+
+        s.Capture();
+        s.Interaction.RefreshNow();
+        Assert.That(s.Combat.RefreshNow(), Is.False);
+        Assert.That(s.Driver.CurrentDecision, Is.Null);
+        Assert.That(s.Combat.CurrentBinding, Is.Null);
+        Assert.That(s.Combat.OrderedCardIds, Is.Empty);
+        Assert.That(s.Combat.ReservedEnergy, Is.Zero);
+        Assert.That(s.Combat.CanConfirm, Is.False);
+        Assert.That(s.Combat.TryConfirm(old, s.Mouse), Is.False);
+        Assert.That(s.Interaction.TryClick(token, s.Mouse), Is.False);
+        Assert.That(combatAnchor.GetComponentsInChildren<PhysicalCardView>(true), Is.Empty);
+    }
+
 }
 #endif

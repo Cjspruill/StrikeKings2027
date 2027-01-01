@@ -137,6 +137,45 @@ public partial class AttackPhaseCommandTests
 
     [TestCase(false)]
     [TestCase(true)]
+    public void DeclareAttackSequence_DescendingTiersRejectedWithoutMutation(bool burnOut)
+    {
+        EnterAttack(playerOne);
+        RegisterCard(playerOne, CardZone.Energy);
+        var a = CreateDeclarationSelection(playerOne, cost: 0).Selections[0];
+        var b = CreateDeclarationSelection(playerOne, cost: 0).Selections[0];
+        var definition = new SerializedObject(attackDefinition);
+        definition.FindProperty("eligibleTiers").intValue =
+            (int)(AttackTier.Tier1 | AttackTier.Tier3);
+        definition.ApplyModifiedPropertiesWithoutUndo();
+        var sequence = new AttackSequenceSelection(new[]
+        {
+            new AttackSelection(a.CardInstanceId, AttackTier.Tier3),
+            new AttackSelection(b.CardInstanceId, AttackTier.Tier1)
+        });
+        int energy = playerOne.Energy.AvailableEnergy;
+        int hand = playerOne.HandCount;
+        Assert.That(controller.CanDeclareAttackSequence(playerOne.PlayerId,
+            playerTwo.PlayerId, sequence, burnOutActive: burnOut), Is.False);
+        var result = controller.DeclareAttackSequence(playerOne.PlayerId,
+            playerTwo.PlayerId, sequence, burnOutActive: burnOut);
+        Assert.That(result.Success, Is.False);
+        Assert.That(result.WasCommitted, Is.False);
+        Assert.That(result.Validation.Value.Outcome,
+            Is.EqualTo(AttackValidationOutcome.DescendingAttackTier));
+        Assert.That(result.Validation.Value.RejectedSelectionIndex, Is.EqualTo(1));
+        Assert.That(result.Validation.Value.RejectedCardInstanceId, Is.EqualTo(b.CardInstanceId));
+        Assert.That(controller.Match.HasCommittedAttackThisTurn, Is.False);
+        Assert.That(controller.IsResolving, Is.False);
+        Assert.That(controller.IsExecutingCommand, Is.False);
+        Assert.That(controller.Attacks.ActiveSession, Is.Null);
+        Assert.That(playerOne.Energy.AvailableEnergy, Is.EqualTo(energy));
+        Assert.That(playerOne.HandCount, Is.EqualTo(hand));
+        Assert.That(zones.GetZone(a.CardInstanceId), Is.EqualTo(CardZone.Hand));
+        Assert.That(zones.GetZone(b.CardInstanceId), Is.EqualTo(CardZone.Hand));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
     public void DeclareAttackSequence_BeforeAttackPhase_IsRejected(
         bool enterEnergyPlacement)
     {

@@ -288,7 +288,7 @@ public partial class AttackAttemptExecutionResolverTests
     [Test]
     public void TryBeginNextAttempt_InsufficientEnergy_InterruptsSequence()
     {
-        Initialize(availableEnergy: 2);
+        Initialize(availableEnergy: 3);
 
         var chainResolver = CreateChainResolver();
 
@@ -298,7 +298,7 @@ public partial class AttackAttemptExecutionResolverTests
             Register(2));
 
         Assert.That(
-            attacker.ResourceResolver.TrySpendEnergy(1).Success,
+            attacker.ResourceResolver.TrySpendEnergy(2).Success,
             Is.True);
 
         var result =

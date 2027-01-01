@@ -42,6 +42,10 @@ namespace StrikeKings.Infrastructure
         public bool IsAwaitingHuman { get; private set; }
         public bool HasPhysicalInput => input != null;
         public long PhysicalEnrollmentRevision { get; private set; }
+        // Immutable scalar clock projection. Never samples time or retains authority.
+        public TurnClockSnapshot? CurrentTurnClock =>
+            owned?.Session.Controller.ParticipantCommands.TurnClock;
+
         public bool RequiresPassControl => owned?.Session.Controller.Settings.IsLocalPlayerVsPlayer == true;
         public int? WinnerPlayerId => owned?.Session.Controller.Winner?.PlayerId;
         public ReleaseSceneParticipantView PlayerOnePublic => owned == null ? null :
@@ -194,7 +198,7 @@ namespace StrikeKings.Infrastructure
                 var frozenOptions = options.CopyForReplay();
                 var policy = new AnalyticsSettings(collectionEnabled: captureAnalytics);
                 owned = AnalyticsReleaseMatchSession.Start(hook => frozenOptions.Create(content, hook), policy,
-                    Application.version, "1.1", "1.1.0");
+                    Application.version, ReleaseRulesIdentity.RulesVersion, ReleaseRulesIdentity.ContentRevision);
                 lastLaunchContent = content;
                 lastLaunchOptions = frozenOptions;
                 lastLaunchAnalytics = captureAnalytics;
@@ -260,6 +264,7 @@ namespace StrikeKings.Infrastructure
             {
                 replacement = new ReleaseSceneDecisionBridge(owned.Session.Router, keyboard, mouse,
                     firstSeatGamepad, secondSeatGamepad);
+                ClearPassControlAcknowledgement();
                 input?.Dispose();
                 input = replacement;
                 replacement = null;
@@ -295,6 +300,7 @@ namespace StrikeKings.Infrastructure
         {
             if (pointerUiEnabled == enabled) return;
             pointerUiEnabled = enabled;
+            ClearPassControlAcknowledgement();
             input?.SetPointerUiEnabled(enabled);
         }
 
@@ -312,14 +318,61 @@ namespace StrikeKings.Infrastructure
             => inputFocused && !stopRequested && !ticking && input != null
                 ? input.ReadNavigation(expected) : ReleaseSceneNavigation.None;
 
-        public void ClearDecisionPresentation() => input?.Clear();
+        // Presentation may acknowledge only the exact current private decision.
+        // The scene owns the timestamp; the UI cannot supply or reset time.
+        public bool IsPassControlAcknowledged(ReleaseSceneDecisionView expected) =>
+            expected != null && RequiresPassControl && ReferenceEquals(expected, CurrentDecision) &&
+            owned.Session.Controller.ParticipantCommands.IsPassControlAcknowledged(
+                expected.Context.TurnNumber, expected.PlayerId);
+
+        public bool TryAcknowledgePassControl(ReleaseSceneDecisionView expected)
+        {
+            if (!RequiresPassControl || expected == null || !expected.PrivateCardsVisible ||
+                !ReferenceEquals(expected, CurrentDecision) || ticking || !lastFrameSeconds.HasValue)
+                return false;
+
+            return ObservePassControl(expected.Context.TurnNumber, expected.PlayerId);
+        }
+
+        public void ClearPassControlAcknowledgement()
+        {
+            if (!RequiresPassControl || !lastFrameSeconds.HasValue ||
+                owned == null || Status != MatchStatus.Active || ticking) return;
+
+            ObservePassControl(TurnNumber, null);
+        }
+
+        private bool ObservePassControl(int turn, int? owner)
+        {
+            // Unity UI may report a reveal before this frame's Update or
+            // after it in LateUpdate. Use the host's unscaled time in play,
+            // and the injected frame clock for deterministic Edit Mode.
+            var processor = owned.Session.Controller.ParticipantCommands;
+            double now = lastFrameSeconds.Value;
+            if (Application.isPlaying) now = Math.Max(now, Time.unscaledTimeAsDouble);
+            bool accepted = processor.TrySetPassControlAcknowledgement(turn, owner, now);
+            if (processor.TurnClock?.CapturedAtSeconds is double observed)
+                lastFrameSeconds = Math.Max(lastFrameSeconds.Value, observed);
+            return accepted;
+        }
+
+        public void ClearDecisionPresentation()
+        {
+            ClearPassControlAcknowledgement();
+            input?.Clear();
+        }
 
         private void OnApplicationFocus(bool focused) => SetInputFocus(focused);
 
         internal void SetInputFocus(bool focused)
         {
             inputFocused = focused;
-            if (!focused) { input?.Clear(); ClearStagedPairing(); }
+            if (!focused)
+            {
+                ClearPassControlAcknowledgement();
+                input?.Clear();
+                ClearStagedPairing();
+            }
         }
 
         private void Update()
@@ -347,6 +400,28 @@ namespace StrikeKings.Infrastructure
             ticking = true;
             try
             {
+                var processor = owned.Session.Controller.ParticipantCommands;
+                // Activate once using the trusted unscaled scene timestamp.
+                // PvP starts covered; the next actual turn also starts covered.
+                var before = input?.Current;
+                bool hadQueuedOrdinary = input?.HasPendingInput == true &&
+                    before != null && !before.ReactionState.HasValue;
+                bool sampled = processor.TurnClock.HasValue
+                    ? processor.TryObserveSceneTurnClock(trustedNowSeconds)
+                    : processor.TryEnableTurnClock(trustedNowSeconds, RequiresPassControl);
+                if (!sampled) return Fail("Turn clock enrollment or observation rejected.");
+                if (!inputFocused && RequiresPassControl)
+                    processor.TrySetPassControlAcknowledgement(TurnNumber, null, trustedNowSeconds);
+
+                // Expiration precedes adapter synchronization, selection and
+                // dispatch. The original processor Submit gate still provides
+                // defense in depth for direct or late input routes.
+                if (hadQueuedOrdinary && processor.TurnClock.Value.HasExpired)
+                {
+                    input.Clear();
+                    LastInputOutcome = "TurnExpired";
+                }
+
                 bool synchronized = input?.Synchronize() == true;
                 // A queued physical edge is processed in place of a host tick.
                 // Do not submit an AI command or automatic step in that frame.
@@ -367,7 +442,16 @@ namespace StrikeKings.Infrastructure
                 FrameTickCount++;
                 IsAwaitingHuman = Status == MatchStatus.Active && step.Outcome == MatchDecisionHostOutcome.AwaitingHuman;
                 if (inputFocused && synchronized && IsAwaitingHuman && step.DecisionOwnerId.HasValue)
+                {
                     input.PresentOwner(step.DecisionOwnerId.Value, trustedNowSeconds);
+                    // An off-turn decision may hand controls to another player.
+                    // Even a concealed reaction retires the former reveal.
+                    var presented = input.Current;
+                    if (RequiresPassControl && presented != null &&
+                        !processor.IsPassControlAcknowledged(presented.Context.TurnNumber, presented.PlayerId))
+                        processor.TrySetPassControlAcknowledgement(
+                            presented.Context.TurnNumber, null, trustedNowSeconds);
+                }
                 else input?.Clear();
                 CaptureTerminalIfNeeded();
                 LastError = null;
@@ -399,6 +483,7 @@ namespace StrikeKings.Infrastructure
             IsAwaitingHuman = false;
             if (ticking) return Fail("Stop deferred until the current frame operation finishes.");
             var controller = owned.Session.Controller;
+            var processor = controller.ParticipantCommands;
             try
             {
                 // Unsubscribe physical events before authoritative teardown;
@@ -429,6 +514,7 @@ namespace StrikeKings.Infrastructure
                 var first = LastResult == null ? PlayerOnePublic : null;
                 var second = LastResult == null ? PlayerTwoPublic : null;
                 owned.Dispose();
+                processor.StopSceneTurnClock(lastFrameSeconds ?? 0d);
                 LastTerminalStatus = controller.Status;
                 if (LastResult == null &&
                     (controller.Status == MatchStatus.Completed || controller.Status == MatchStatus.Aborted))
@@ -473,3 +559,4 @@ namespace StrikeKings.Infrastructure
         }
     }
 }
+

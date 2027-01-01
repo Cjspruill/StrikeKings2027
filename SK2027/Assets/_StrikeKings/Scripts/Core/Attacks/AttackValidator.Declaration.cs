@@ -23,35 +23,36 @@ namespace StrikeKings.Core
 
             PlayerState attacker = Match.GetPlayer(attackerId);
 
-            AttackSelection firstSelection =
-                sequence.Selections[0];
+            var baseCosts = new int[sequence.Count];
 
-            CardInstance firstCard =
-                Match.ZoneManager.GetCard(
-                    firstSelection.CardInstanceId);
-
-            var definition =
-                (AttackCardData)firstCard.Definition;
-
-            AttackEnergyCostEvaluation initialCost =
-                AttackEnergyCostEvaluator.Evaluate(
-                    definition.EnergyCost,
-                    attacker.Energy.AvailableEnergy,
-                    attacker.AbilityResolver
-                        .GetOrdinaryAttackEnergyCostModifier(),
-                    effectCostModifier);
-
-            if (!initialCost.CanAfford)
+            for (int i = 0; i < sequence.Count; i++)
             {
+                var card = Match.ZoneManager.GetCard(
+                    sequence.Selections[i].CardInstanceId);
+                baseCosts[i] = ((AttackCardData)card.Definition).EnergyCost;
+            }
+
+            var budget = AttackSequenceEnergyEvaluator.Evaluate(
+                baseCosts,
+                attacker.Energy.AvailableEnergy,
+                attacker.AbilityResolver.GetOrdinaryAttackEnergyCostModifier(),
+                effectCostModifier);
+
+            if (!budget.CanAfford)
+            {
+                int rejectedIndex = budget.FirstUnaffordableIndex.Value;
                 return new AttackValidationResult(
-                    AttackValidationOutcome.InsufficientInitialEnergy,
+                    rejectedIndex == 0
+                        ? AttackValidationOutcome.InsufficientInitialEnergy
+                        : AttackValidationOutcome.InsufficientSequenceEnergy,
                     attackerId,
                     defenderId,
                     tierResult.TurnNumber,
                     tierResult.RoundNumber,
-                    rejectedSelectionIndex: 0,
-                    rejectedCardInstanceId: firstCard.InstanceId,
-                    initialCost: initialCost);
+                    rejectedSelectionIndex: rejectedIndex,
+                    rejectedCardInstanceId: sequence.Selections[rejectedIndex].CardInstanceId,
+                    initialCost: budget.InitialCost,
+                    sequenceEnergy: budget);
             }
 
             return new AttackValidationResult(
@@ -60,7 +61,8 @@ namespace StrikeKings.Core
                 defenderId,
                 tierResult.TurnNumber,
                 tierResult.RoundNumber,
-                initialCost: initialCost);
+                initialCost: budget.InitialCost,
+                sequenceEnergy: budget);
         }
     }
 }

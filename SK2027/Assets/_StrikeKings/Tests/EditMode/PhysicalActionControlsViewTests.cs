@@ -230,9 +230,11 @@ public sealed class PhysicalActionControlsViewTests
             var offer = Driver.RevealedDecision(decision).Actions
                 .Where(a => a.Type == GameCommandType.DeclareAttackSequence)
                 .OrderByDescending(a => a.AttackSelections.Count).First();
-            foreach (var selection in offer.AttackSelections)
+            foreach (var selection in offer.AttackSelections.Reverse())
                 Assert.That(Interaction.TryClick(Token(decision, selection.CardInstanceId), Mouse), Is.True);
-            return offer;
+            Assert.That(Combat.SelectionChronology, Is.EqualTo(offer.AttackSelections.Reverse()
+                .Select(s => s.CardInstanceId)));
+            return Driver.RevealedDecision(decision).Actions.Single(a => a.Index == Combat.CanonicalActionIndex);
         }
 
         public PhysicalCardView Card(PhysicalHandCardInteraction token)
@@ -372,7 +374,7 @@ public sealed class PhysicalActionControlsViewTests
     }
 
     [Test]
-    public void AttackVariantsMatchEntireDraftBeforeStagingAndConfirmation()
+    public void CanonicalAttackHasOneConfirmAndNoVariants()
     {
         using var s = new Scope();
         s.StartQuiet();
@@ -381,15 +383,13 @@ public sealed class PhysicalActionControlsViewTests
         Assert.That(s.Controls.Controls.Any(c => c.Kind == PhysicalActionControlKind.StageAttackVariant), Is.False);
         var offer = s.Compose(decision);
         Assert.That(s.Controls.RefreshNow(), Is.True);
-        Assert.That(s.Controls.Controls.Where(c => c.Kind == PhysicalActionControlKind.StageAttackVariant)
-            .Select(c => c.ActionIndex.Value), Is.EqualTo(s.Combat.CompleteActionIndices));
-        Assert.That(s.Controls.Controls.Any(c => c.Kind == PhysicalActionControlKind.Confirm), Is.False);
-        var variant = s.Button(PhysicalActionControlKind.StageAttackVariant, offer.Index);
-        Assert.That(variant.Label, Does.Contain("Tier"));
-        Assert.That(s.Controls.TryInvoke(variant, s.Mouse), Is.True);
-        Assert.That(s.Combat.StagedActionIndex, Is.EqualTo(offer.Index));
-        Assert.That(s.Controls.Controls.Any(c => c.Kind == PhysicalActionControlKind.Confirm), Is.True);
-        var confirm = s.Button(PhysicalActionControlKind.Confirm);
+        Assert.That(s.Controls.Controls.Any(c => c.Kind == PhysicalActionControlKind.StageAttackVariant), Is.False);
+        Assert.That(s.Controls.Controls.Count(c => c.Kind == PhysicalActionControlKind.Confirm), Is.EqualTo(1));
+        Assert.That(s.Controls.Detail, Does.Contain("Tier"));
+        Assert.That(s.Controls.Detail, Does.Contain("Running available: " + s.Combat.RunningEnergy));
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
+        var confirm = s.Button(PhysicalActionControlKind.Confirm, offer.Index);
+        Assert.That(confirm.Label, Is.EqualTo("Confirm Attack"));
         var count = s.Host.FrameInputDispatchCount;
         Assert.That(s.Controls.TryInvoke(confirm, s.Mouse), Is.True);
         Assert.That(s.Host.FrameInputDispatchCount, Is.EqualTo(count));
@@ -398,20 +398,75 @@ public sealed class PhysicalActionControlsViewTests
     }
 
     [Test]
-    public void UndoRetiresPreviousVariantAndCancelRestoresDraft()
+    public void UndoRetiresPreviousConfirmAndCancelRestoresDraft()
     {
         using var s = new Scope();
         s.StartQuiet();
         var decision = s.Attack();
         var offer = s.Compose(decision);
-        var oldVariant = s.Button(PhysicalActionControlKind.StageAttackVariant, offer.Index);
+        var oldConfirm = s.Button(PhysicalActionControlKind.Confirm, offer.Index);
         int count = s.Combat.OrderedCardIds.Count;
         Assert.That(s.Click(PhysicalActionControlKind.Undo), Is.True);
         Assert.That(s.Combat.OrderedCardIds.Count, Is.EqualTo(count - 1));
-        Assert.That(s.Controls.TryInvoke(oldVariant, s.Mouse), Is.False);
+        Assert.That(s.Controls.TryInvoke(oldConfirm, s.Mouse), Is.False);
         if (s.Combat.OrderedCardIds.Count > 0)
             Assert.That(s.Click(PhysicalActionControlKind.Cancel), Is.True);
         Assert.That(s.Combat.OrderedCardIds, Is.Empty);
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
+    }
+
+    [Test]
+    public void RestoringIdenticalDraftDoesNotReviveOldConfirm()
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        var decision = s.Attack();
+        var offer = s.Compose(decision);
+        var old = s.Button(PhysicalActionControlKind.Confirm, offer.Index);
+        int last = s.Combat.SelectionChronology.Last();
+        // Deliberately skip overlay refresh between edits.
+        Assert.That(s.Combat.TryUndo(s.Combat.CurrentBinding, s.Mouse), Is.True);
+        Assert.That(s.Interaction.TryClick(s.Token(decision, last), s.Mouse), Is.True);
+        Assert.That(s.Combat.CanonicalActionIndex, Is.EqualTo(offer.Index));
+        Assert.That(s.Controls.TryInvoke(old, s.Mouse), Is.False);
+        Assert.That(s.Button(PhysicalActionControlKind.Confirm, offer.Index), Is.Not.SameAs(old));
+        Assert.That(s.Driver.IsSubmissionQueued(decision), Is.False);
+    }
+
+    [Test]
+    public void CompleteAttackPhaseRemainsSeparateFromConfirmAttack()
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        var decision = s.Attack();
+        var complete = s.Driver.RevealedDecision(decision).Actions.Single(a =>
+            a.Type == GameCommandType.CompleteAttackPhase);
+        s.Compose(decision);
+        Assert.That(s.Controls.RefreshNow(), Is.True);
+        Assert.That(s.Controls.Controls.Any(c => c.Kind == PhysicalActionControlKind.StageAction &&
+            c.ActionIndex == complete.Index), Is.False);
+        Assert.That(s.Click(PhysicalActionControlKind.Cancel), Is.True);
+        Assert.That(s.Click(PhysicalActionControlKind.StageAction, complete.Index), Is.True);
+        Assert.That(s.Combat.OrderedCardIds, Is.Empty);
+        Assert.That(s.Combat.ReservedEnergy, Is.Zero);
+        Assert.That(s.Driver.SelectedActionIndex(decision), Is.EqualTo(complete.Index));
+        Assert.That(s.Button(PhysicalActionControlKind.Confirm).Label, Is.EqualTo("Confirm"));
+    }
+
+    [Test]
+    public void ExternalAttackSelectionDoesNotExposeGenericConfirm()
+    {
+        using var s = new Scope();
+        s.StartQuiet();
+        var decision = s.Attack();
+        int index = s.Driver.RevealedDecision(decision).Actions.First(a =>
+            a.Type == GameCommandType.DeclareAttackSequence).Index;
+        Assert.That(s.Driver.TrySelectPointerAction(decision, index, s.Mouse), Is.True);
+        Assert.That(s.Combat.RefreshNow(), Is.True);
+        Assert.That(s.Controls.RefreshNow(), Is.True);
+        Assert.That(s.Controls.Controls.Any(c => c.Kind == PhysicalActionControlKind.Confirm ||
+            c.Kind == PhysicalActionControlKind.StageAttackVariant), Is.False);
+        Assert.That(s.Click(PhysicalActionControlKind.Cancel), Is.True);
         Assert.That(s.Driver.SelectedActionIndex(decision), Is.Null);
     }
 
