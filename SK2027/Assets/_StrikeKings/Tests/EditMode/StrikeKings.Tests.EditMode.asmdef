@@ -11,7 +11,8 @@
         "Unity.InputSystem",
         "Unity.InputSystem.TestFramework",
         "StrikeKings.Infrastructure",
-        "StrikeKings.Presentation"
+        "StrikeKings.Presentation",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"

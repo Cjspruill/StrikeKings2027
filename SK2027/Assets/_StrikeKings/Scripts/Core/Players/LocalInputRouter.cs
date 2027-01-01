@@ -284,10 +284,10 @@ namespace StrikeKings.Core
 
         // Trusted presentation check; does not capture or renew a decision.
         internal bool IsCurrentDecision(LocalInputDevice source, PlayerDecisionSnapshot view)
-            => TryValidateView(source, view, out _);
+            => TryValidateView(source, view, out _, requireLiveActions: false);
 
         private bool TryValidateView(LocalInputDevice source,
-            PlayerDecisionSnapshot view, out HumanPlayerController human)
+            PlayerDecisionSnapshot view, out HumanPlayerController human, bool requireLiveActions = true)
         {
             human = null;
             if (routing) return false;
@@ -298,16 +298,34 @@ namespace StrikeKings.Core
                 playerId != view.PlayerId)
                 return false;
 
-            // Compare current authoritative stamp without advancing clock.
-            // P07 also revalidates exact intent against LIVE rules at Submit.
-            var current = processor.GetLegalActions(playerId);
-            if (!current.HasActions || current.Context != view.Context)
+            // Continuous rendering needs only the authoritative issued stamp,
+            // not a fresh combinatorial list of every possible attack chain.
+            // The exact captured view, device, owner and context still gate
+            // every read. No stale or foreign decision can pass.
+            if (!view.LegalActions.HasActions ||
+                !processor.IsIssuedDecisionCurrent(playerId, view.Context))
             {
                 ClearDecision();
                 return false;
             }
             human = HumanFor(playerId);
-            return ReferenceEquals(human.CurrentDecision, view);
+            if (human == null || !ReferenceEquals(human.CurrentDecision, view))
+                return false;
+
+            // Submission retains the previous complete live-action query.
+            // Exact offered-command identity and P07's live IsLegal checks
+            // at dispatch remain unchanged.
+            if (requireLiveActions)
+            {
+                var current = processor.GetLegalActions(playerId);
+                if (!current.HasActions || current.Context != view.Context)
+                {
+                    ClearDecision();
+                    human = null;
+                    return false;
+                }
+            }
+            return true;
         }
 
         private bool Forward(HumanPlayerController human, PlayerDecisionSnapshot view,
@@ -333,4 +351,3 @@ namespace StrikeKings.Core
         }
     }
 }
-

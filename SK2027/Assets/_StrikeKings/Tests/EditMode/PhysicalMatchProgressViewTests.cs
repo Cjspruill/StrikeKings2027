@@ -1,0 +1,257 @@
+#if UNITY_EDITOR
+using System;
+using System.Linq;
+using NUnit.Framework;
+using StrikeKings.Core;
+using StrikeKings.Infrastructure;
+using StrikeKings.Presentation;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+public sealed class PhysicalMatchProgressViewTests
+{
+    private sealed class Scope : IDisposable
+    {
+        private readonly InputTestFixture input = new InputTestFixture();
+        public readonly GameObject HostObject;
+        public readonly ReleaseMatchSceneHost Host;
+        public readonly PresentationLifecycleDriver Driver;
+        public readonly TabletopLayout Layout;
+        public readonly PhysicalCardView Template;
+        public readonly PhysicalEnergyBoardView Board;
+        public readonly PhysicalMatchProgressView View;
+        public readonly Keyboard Keyboard;
+        public readonly Mouse Mouse;
+        private readonly ReleaseMatchContent content;
+        private double now = 100d;
+
+        public Scope(bool claim = false)
+        {
+            input.Setup();
+            try
+            {
+                Keyboard = InputSystem.AddDevice<Keyboard>();
+                Mouse = InputSystem.AddDevice<Mouse>();
+                HostObject = new GameObject("Progress test host");
+                Host = HostObject.AddComponent<ReleaseMatchSceneHost>();
+                Driver = HostObject.AddComponent<PresentationLifecycleDriver>();
+                content = AssetDatabase.LoadAssetAtPath<ReleaseMatchContent>(
+                    "Assets/_StrikeKings/Data/ReleaseCatalog/ReleaseMatchContent.asset");
+                Layout = TabletopPreviewMenu.CreateHierarchy();
+                Template = PhysicalCardPreviewMenu.CreateHierarchy();
+                Board = Layout.gameObject.AddComponent<PhysicalEnergyBoardView>();
+                View = Layout.gameObject.AddComponent<PhysicalMatchProgressView>();
+                Assert.That(content, Is.Not.Null);
+                Assert.That(Board.TryConfigure(Driver, Layout, Template), Is.True);
+                Board.SetRenderPublicZones(true);
+                if (claim) Assert.That(Driver.TryClaimInput(), Is.True);
+            }
+            catch { Dispose(); throw; }
+        }
+
+        public void Start()
+            => Assert.That(Host.TryStartMatch(content, new ReleaseSceneLaunchOptions()), Is.True, Host.LastError);
+
+        public void StartQuiet()
+        {
+            // Reuse the existing naturally quiet opening strategy; the real
+            // host owns all actions and authorizes actual enrolled devices.
+            for (int seed = 0; seed < 128; seed++)
+            {
+                var options = new ReleaseSceneLaunchOptions(MatchMode.LocalPlayerVsPlayer,
+                    MatchInputScheme.SharedKeyboardMouse, AIDifficulty.None, seed,
+                    "fighter_abraxas", "fighter_bones", 0, 12, 34);
+                Assert.That(Host.TryStartMatch(content, options), Is.True, Host.LastError);
+                var hand = Host.OwnedSession.Session.Controller.ActivePlayer.GetCardsInZone(CardZone.Hand);
+                if (!hand.Any(c => c.CardType == CardType.Special) &&
+                    hand.Any(c => c.CardType == CardType.Energy) &&
+                    hand.Any(c => c.CardType == CardType.Attack)) break;
+                Assert.That(Host.TryStopMatch(), Is.True, Host.LastError);
+            }
+            Assert.That(Host.HasSession, Is.True);
+            Assert.That(Host.TryBindPhysicalInput(Keyboard, Mouse, null, null), Is.True, Host.LastError);
+        }
+
+        public PresentationFrame Capture()
+        {
+            var frame = Driver.RefreshNow();
+            Assert.That(frame, Is.Not.Null);
+            Assert.That(Board.ReconcileNow(), Is.True);
+            Assert.That(View.RefreshNow(), Is.True);
+            Assert.That(View.AppliedFrame, Is.SameAs(frame));
+            return frame;
+        }
+
+        public void Tick()
+        {
+            Assert.That(Host.AdvanceFrame(now), Is.True, Host.LastError);
+            now += 0.03125d;
+        }
+
+        public PresentationDecisionBinding AwaitRevealed()
+        {
+            for (int i = 0; i < 32 && Host.CurrentDecision == null; i++) Tick();
+            Assert.That(Host.CurrentDecision, Is.Not.Null);
+            Capture();
+            var binding = Driver.CurrentDecision;
+            Assert.That(binding, Is.Not.Null);
+            if (Driver.RequiresReveal(binding))
+                Assert.That(Driver.TryRevealPointer(binding, Mouse), Is.True);
+            Assert.That(Driver.RevealedDecision(binding), Is.Not.Null);
+            return binding;
+        }
+
+        public void Dispose()
+        {
+            if (View != null) View.ClearOwnedVisuals();
+            if (Board != null) Board.ClearOwnedViews();
+            if (Host != null) Host.TryStopMatch();
+            if (HostObject != null) Object.DestroyImmediate(HostObject);
+            if (Layout != null) Object.DestroyImmediate(Layout.gameObject);
+            if (Template != null) Object.DestroyImmediate(Template.gameObject);
+            input.TearDown();
+        }
+    }
+
+    [TestCase(MatchPhase.BeginDraw, "Draw")]
+    [TestCase(MatchPhase.EnergyPlacement, "Energy placement")]
+    [TestCase(MatchPhase.Attack, "Attack")]
+    [TestCase(MatchPhase.Cleanup, "Cleanup")]
+    [TestCase(MatchPhase.End, "End turn")]
+    [TestCase(MatchPhase.None, "Waiting for match")]
+    public void PhaseLabelsRepresentActualGamePhases(MatchPhase phase, string expected)
+        => Assert.That(PhysicalMatchProgress.PhaseLabel(phase), Is.EqualTo(expected));
+
+    [Test]
+    public void IdleDoesNotCreateCanvasOrStartMatch()
+    {
+        using var s = new Scope();
+        Assert.That(s.View.RefreshNow(), Is.False);
+        Assert.That(s.View.CurrentProgress, Is.Null);
+        Assert.That(s.View.ScreenCanvas, Is.Null);
+        Assert.That(s.Host.HasSession, Is.False);
+    }
+
+    [Test]
+    public void InitialProgressUsesPublicRoundTurnAndPhysicalSeat()
+    {
+        using var s = new Scope();
+        s.Start();
+        var frame = s.Capture();
+        var progress = s.View.CurrentProgress;
+        Assert.That(progress.RoundNumber, Is.EqualTo(frame.Board.RoundNumber));
+        Assert.That(progress.TurnNumber, Is.EqualTo(frame.Board.TurnNumber));
+        Assert.That(progress.Phase, Is.EqualTo(frame.Board.Phase));
+        int expected = frame.Board.ActivePlayerId == frame.Board.PlayerOne.PlayerId ? 0 : 1;
+        Assert.That(progress.ActiveSeatIndex, Is.EqualTo(expected));
+        Assert.That(progress.ActiveFighterName, Is.EqualTo(expected == 0
+            ? frame.Board.PlayerOne.PublicState.FighterName : frame.Board.PlayerTwo.PublicState.FighterName));
+        Assert.That(progress.WinnerSeatIndex, Is.Null);
+        Assert.That(progress.RoundTurnText, Is.EqualTo("Round " + frame.Board.RoundNumber + "  |  Turn " + frame.Board.TurnNumber));
+        Assert.That(progress.DetailText, Does.Contain(PhysicalMatchProgress.PhaseLabel(frame.Board.Phase)));
+    }
+
+    [Test]
+    public void ActualDrawUpdatesPhaseWithoutRebuildingCanvas()
+    {
+        using var s = new Scope(claim: true);
+        s.StartQuiet();
+        var binding = s.AwaitRevealed();
+        Assert.That(s.View.CurrentProgress.Phase, Is.EqualTo(MatchPhase.BeginDraw));
+        var canvas = s.View.ScreenCanvas;
+        var draw = s.Driver.RevealedDecision(binding).Actions.Single(a => a.Type == GameCommandType.BeginDraw);
+        Assert.That(s.Driver.TrySelectPointerAction(binding, draw.Index, s.Mouse), Is.True);
+        Assert.That(s.Driver.TryQueuePointerConfirmation(binding, s.Mouse), Is.True);
+        s.Tick();
+        s.Capture();
+        Assert.That(s.View.CurrentProgress.Phase, Is.EqualTo(MatchPhase.EnergyPlacement));
+        Assert.That(s.View.CurrentProgress.DetailText, Does.Contain("Energy placement"));
+        Assert.That(s.View.ScreenCanvas, Is.SameAs(canvas));
+    }
+
+    [Test]
+    public void NoninteractiveCanvasCannotBlockPhysicalCards()
+    {
+        using var s = new Scope();
+        s.Start();
+        s.Capture();
+        var canvas = s.View.ScreenCanvas;
+        Assert.That(canvas.renderMode, Is.EqualTo(RenderMode.ScreenSpaceOverlay));
+        Assert.That(canvas.GetComponentsInChildren<GraphicRaycaster>(true), Is.Empty);
+        Assert.That(canvas.GetComponent<CanvasGroup>().blocksRaycasts, Is.False);
+        Assert.That(canvas.GetComponent<CanvasGroup>().interactable, Is.False);
+        Assert.That(canvas.GetComponentsInChildren<Graphic>(true).Any(g => g.raycastTarget), Is.False);
+    }
+
+    [Test]
+    public void RepeatedCaptureDoesNotTickOrClaimInput()
+    {
+        using var s = new Scope();
+        s.Start();
+        s.Capture();
+        var canvas = s.View.ScreenCanvas;
+        var ticks = s.Host.FrameTickCount;
+        var events = s.Host.OwnedSession.Session.Controller.GameplayEventCount;
+        Assert.That(s.View.RefreshNow(), Is.True);
+        s.Capture();
+        Assert.That(s.View.ScreenCanvas, Is.SameAs(canvas));
+        Assert.That(s.Host.FrameTickCount, Is.EqualTo(ticks));
+        Assert.That(s.Host.OwnedSession.Session.Controller.GameplayEventCount, Is.EqualTo(events));
+        Assert.That(s.Driver.OwnsInput, Is.False);
+    }
+
+    [Test]
+    public void CameraChangesDoNotChangePublicTurnOwner()
+    {
+        using var s = new Scope();
+        s.Start();
+        s.Capture();
+        var before = s.View.CurrentProgress;
+        Assert.That(s.Layout.TryApplyCameraPose(TabletopCameraPose.SeatTwo), Is.True);
+        s.Capture();
+        Assert.That(s.View.CurrentProgress.ActiveSeatIndex, Is.EqualTo(before.ActiveSeatIndex));
+        Assert.That(s.View.CurrentProgress.TurnNumber, Is.EqualTo(before.TurnNumber));
+        Assert.That(s.View.CurrentProgress.DetailText, Is.EqualTo(before.DetailText));
+    }
+
+    [Test]
+    public void OptOutClearsCanvasAndPublicZoneOptOutCannotExposeStaleProgress()
+    {
+        using var s = new Scope();
+        s.Start();
+        s.Capture();
+        s.View.SetRenderProgress(false);
+        Assert.That(s.View.CurrentProgress, Is.Null);
+        Assert.That(s.View.ScreenCanvas, Is.Null);
+        Assert.That(s.Host.HasSession, Is.True);
+        s.View.SetRenderProgress(true);
+        Assert.That(s.View.RefreshNow(), Is.True);
+        s.Board.SetRenderPublicZones(false);
+        Assert.That(s.View.CurrentProgress, Is.Null);
+        Assert.That(s.View.RefreshNow(), Is.False);
+        Assert.That(s.View.ScreenCanvas, Is.Null);
+    }
+
+    [Test]
+    public void StopAndRematchRetireOldCanvas()
+    {
+        using var s = new Scope();
+        s.Start();
+        var old = s.Capture();
+        var canvas = s.View.ScreenCanvas;
+        Assert.That(s.Host.TryStopMatch(), Is.True, s.Host.LastError);
+        Assert.That(s.View.RefreshNow(), Is.False);
+        Assert.That(s.View.CurrentProgress, Is.Null);
+        Assert.That(canvas == null, Is.True);
+        s.Start();
+        var fresh = s.Capture();
+        Assert.That(fresh.Generation, Is.Not.SameAs(old.Generation));
+        Assert.That(s.View.ScreenCanvas, Is.Not.Null);
+        Assert.That(s.View.CurrentProgress.RoundNumber, Is.EqualTo(fresh.Board.RoundNumber));
+        Assert.That(s.View.CurrentProgress.TurnNumber, Is.EqualTo(fresh.Board.TurnNumber));
+    }
+}
+#endif

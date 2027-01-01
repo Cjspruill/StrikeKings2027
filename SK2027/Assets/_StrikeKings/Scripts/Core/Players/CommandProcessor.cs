@@ -21,6 +21,10 @@ namespace StrikeKings.Core
         internal Guid MatchId => controller.MatchId;
         internal bool IsProcessing => isProcessing;
 
+        // Instance-local diagnostic for regression tests and profiling. Only
+        // actual complete legal-action enumeration increments this value.
+        internal long LegalActionEnumerationCount { get; private set; }
+
         internal bool BelongsTo(MatchController candidate) =>
             ReferenceEquals(controller, candidate);
 
@@ -118,7 +122,28 @@ namespace StrikeKings.Core
                 issuedStamp = stamp;
             }
 
+            LegalActionEnumerationCount++;
             return legalActions.GetLegalActions(requestingPlayerId, issuedContext.Value);
+        }
+
+        // Cheap presentation-only freshness check. The exact previously
+        // issued context and authoritative stamp must still be valid.
+        // Never enumerates actions, issues a context, advances time, or
+        // authorizes a command. Submit still validates live legality.
+        internal bool IsIssuedDecisionCurrent(int requestingPlayerId, GameCommandContext expected)
+        {
+            if (isProcessing || GameplayObserverMutationGuard.IsActive ||
+                !expected.IsValid || !issuedContext.HasValue ||
+                issuedContext.Value != expected || !issuedStamp.HasValue)
+                return false;
+
+            if (!TryReadDecisionStamp(out var stamp) || !issuedStamp.Value.Equals(stamp))
+            {
+                ClearIssuedDecision();
+                return false;
+            }
+
+            return stamp.Owner == requestingPlayerId;
         }
 
         // Trusted autonomous progression must invalidate snapshots before
